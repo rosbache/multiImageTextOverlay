@@ -1118,7 +1118,7 @@ function gatherFullSettings() {
     input_dir: document.getElementById('folder-path-input').value,
     chainage_interval: parseFloat(document.getElementById('s-chainage-interval').value) || 25,
     chainage_label_interval: parseFloat(document.getElementById('s-chainage-label-interval').value) || 50,
-    // Only meaningful when the SOSI/GeoPackage was loaded by path (uploads can't be re-applied on restore)
+    // Uploaded files use the server-side source path returned after upload.
     sosi_path: document.getElementById('s-sosi-path').value,
     kurve_object_id: kurveSel && kurveSel.value ? parseInt(kurveSel.value) : null,
     reverse_line: document.getElementById('s-reverse-line').checked,
@@ -2487,6 +2487,7 @@ async function loadSosiFromPath() {
       return;
     }
     const d = await res.json();
+    document.getElementById('s-sosi-path').value = d.source_path;
     _populateKurveDropdown(d.kurves);
     document.getElementById('line-status').textContent =
       `${d.kurves.length} KURVE(s) found in file`;
@@ -2513,7 +2514,9 @@ async function uploadSosiFile() {
       return;
     }
     const d = await res.json();
+    document.getElementById('s-sosi-path').value = d.source_path;
     _populateKurveDropdown(d.kurves);
+    saveSettingsToLocalStorage();
     document.getElementById('line-status').textContent =
       `${d.kurves.length} KURVE(s) found in uploaded file`;
     setStatus('SOSI file uploaded — select a KURVE and click Apply Line', 'ok');
@@ -2768,6 +2771,7 @@ async function loadGpkgFromPath() {
       return;
     }
     const d = await res.json();
+    document.getElementById('s-gpkg-path').value = d.source_path;
     _populateGpkgLayers(d.layers || []);
     document.getElementById('polygon-status').textContent =
       `${(d.layers || []).length} layer(s) found`;
@@ -2794,7 +2798,9 @@ async function uploadGpkgFile() {
       return;
     }
     const d = await res.json();
+    document.getElementById('s-gpkg-path').value = d.source_path;
     _populateGpkgLayers(d.layers || []);
+    saveSettingsToLocalStorage();
     document.getElementById('polygon-status').textContent =
       `${(d.layers || []).length} layer(s) found in uploaded file`;
     setStatus('GeoPackage uploaded — pick a layer + field and click Apply Layer', 'ok');

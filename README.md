@@ -165,6 +165,10 @@ The web UI can also calculate chainage from a SOSI reference line:
 
 When a line is active, the map can display the reference geometry and chainage tick markers, and image popups are updated with computed chainage values.
 
+**Saving settings:**
+
+Use *Save* to download settings as JSON and *Load* to restore them, including the center line (SOSI) and polygon file paths, selected KURVE, layer, and field. These settings are also remembered across page reloads. Uploaded files use their server-side paths; restoring them requires those files to still exist on the same machine. For reusable configurations, load files from permanent paths instead of uploading them.
+
 ### Command-Line GPS Overrides
 
 You can also correct GPS locations via the CLI using a JSON override file:
