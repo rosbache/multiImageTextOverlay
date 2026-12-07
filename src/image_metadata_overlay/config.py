@@ -64,7 +64,7 @@ class OverlayConfig:
     """Immutable overlay/processing settings for one job or session."""
 
     # Overlay text
-    project_info: Optional[str] = "22kV Kabeltrase Ringerike"
+    project_info: Optional[str] = None
     add_text_overlay: bool = True
     # Text appearance (RGB tuples)
     text_color: Tuple[int, int, int] = (255, 255, 255)
