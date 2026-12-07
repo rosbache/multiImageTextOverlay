@@ -58,7 +58,7 @@ from Task Manager leaves it behind.
 
 After each build:
 
-1. Copy `distImageMetadataOverlay.exe` alone to another folder (e.g. the Desktop) and start it.
+1. Copy `dist\ImageMetadataOverlay.exe` alone to another folder (e.g. the Desktop) and start it.
 2. Confirm that the browser opens at `http://127.0.0.1:8000`.
 3. Load a JPG and generate a preview.
 4. If chainage is used, load a SOSI file and confirm that it can list and select a line.
