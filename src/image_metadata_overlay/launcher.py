@@ -34,21 +34,6 @@ def _configure_native_dlls():
     os.environ["PATH"] = pyogrio_libs + os.pathsep + os.environ.get("PATH", "")
 
 
-def _patch_paths():
-    """
-    Point config defaults at real directories so that
-    the app works out-of-the-box without any manual configuration.
-    """
-    from image_metadata_overlay import config
-    # Only override if the paths don't already point somewhere real.
-    # (The font needs no patching: overlay rendering resolves relative font
-    # paths against the bundled assets directory via paths.resolve_font.)
-    if not os.path.isdir(config.INPUT_DIR):
-        config.INPUT_DIR = _resource_path("input")
-    if not os.path.isdir(config.OUTPUT_DIR):
-        config.OUTPUT_DIR = _resource_path("output")
-
-
 HOST = "127.0.0.1"
 PORT = 8000
 
@@ -73,7 +58,6 @@ if __name__ == "__main__":
         sys.path.insert(0, bundle_dir)
 
     _configure_native_dlls()
-    _patch_paths()
 
     # Open browser in background thread
     threading.Thread(target=_open_browser, daemon=True).start()

@@ -39,7 +39,8 @@ async def get_settings():
         "file_collision_mode": d.file_collision_mode,
         "max_workers": d.max_workers,
         "input_dir": app_config.INPUT_DIR,
-        "output_dir": app_config.OUTPUT_DIR,
+        # Blank = "<input folder>/processed", so the output follows the chosen folder
+        "output_dir": "",
         "show_chainage": d.show_chainage,
         "chainage_prefix": d.chainage_prefix,
         "chainage_precision": d.chainage_precision,

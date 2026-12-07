@@ -13,11 +13,12 @@ deliberately not part of ``OverlayConfig``.
 from dataclasses import dataclass, replace
 from typing import Any, Optional, Tuple
 
-# Application-level default directories (dev convenience; not per-job settings)
-INPUT_DIR = r"C:\Users\eor\OneDrive - Multiconsult\Pictures\kabeltrase"
-OUTPUT_DIR = r"C:\Users\eor\OneDrive - Multiconsult\Pictures\kabeltrase\processed building"
-# INPUT_DIR = r"C:\Users\eor\OneDrive - Multiconsult\Pictures\arbion hønefoss"
-# OUTPUT_DIR = r"C:\Users\eor\OneDrive - Multiconsult\Pictures\arbion hønefoss\processed"
+from image_metadata_overlay.paths import user_pictures_dir
+
+# Application-level default directories: the current user's Pictures folder.
+# (The web UI leaves the output blank by default = "<input folder>\processed".)
+INPUT_DIR = str(user_pictures_dir())
+OUTPUT_DIR = str(user_pictures_dir() / "processed")
 
 _VALID_POSITIONS = ("top-left", "top-right", "bottom-left", "bottom-right")
 _VALID_COLLISION_MODES = ("overwrite", "skip", "rename")

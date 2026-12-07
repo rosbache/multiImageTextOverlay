@@ -259,8 +259,8 @@ plus your flags; the web UI builds it from the per-request settings). Edit
 the dataclass defaults there to change application-wide defaults:
 
 ### Directory Settings
-- `INPUT_DIR`: Default input directory (default: "input")
-- `OUTPUT_DIR`: Default output directory (default: "output")
+- `INPUT_DIR`: Default input directory (default: the current user's Pictures folder)
+- `OUTPUT_DIR`: Default CLI output directory (default: `Pictures\processed`; the web UI defaults to `<input folder>\processed`)
 
 ### Text Appearance
 - `TEXT_COLOR`: RGB tuple for text color (default: (255, 255, 255) - white)

@@ -42,3 +42,37 @@ def resolve_font(font_path: str) -> str:
     if candidate.is_file():
         return str(candidate)
     return font_path
+
+
+def user_pictures_dir() -> Path:
+    """The current user's Pictures folder.
+
+    On Windows this asks the shell for the Pictures known folder, so a folder
+    redirected to OneDrive is found too. Falls back to ``~/Pictures``, then the
+    home directory.
+    """
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            import uuid
+            from ctypes import wintypes
+
+            class _GUID(ctypes.Structure):
+                _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD),
+                            ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
+
+            raw = uuid.UUID("33E28130-4E1E-4676-835A-98395C3BC3BB").bytes_le  # FOLDERID_Pictures
+            guid = _GUID.from_buffer_copy(raw)
+            buf = ctypes.c_wchar_p()
+            if ctypes.windll.shell32.SHGetKnownFolderPath(
+                    ctypes.byref(guid), 0, None, ctypes.byref(buf)) == 0:
+                try:
+                    p = Path(buf.value)
+                finally:
+                    ctypes.windll.ole32.CoTaskMemFree(buf)
+                if p.is_dir():
+                    return p
+        except Exception:
+            pass
+    p = Path.home() / "Pictures"
+    return p if p.is_dir() else Path.home()
