@@ -13,4 +13,9 @@ if (-not (Test-Path $python)) {
 Remove-Item -Recurse -Force build, dist -ErrorAction SilentlyContinue
 & $python -m PyInstaller --noconfirm --clean launcher.spec
 
-Write-Host "Build complete: $PSScriptRoot\dist\ImageMetadataOverlay\ImageMetadataOverlay.exe"
+$onefile = Join-Path $PSScriptRoot "dist\ImageMetadataOverlay.exe"
+if (Test-Path $onefile) {
+    Write-Host "Build complete: $onefile"
+} else {
+    Write-Host "Build complete: $PSScriptRoot\dist\ImageMetadataOverlay\ImageMetadataOverlay.exe"
+}

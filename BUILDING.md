@@ -30,44 +30,44 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 The script installs the required dependencies, clears previous `build` and
 `dist` folders, and builds using `launcher.spec`.
 
-The release is written to:
+The release is a single file:
 
 ```text
-dist\ImageMetadataOverlay\
+dist\ImageMetadataOverlay.exe
 ```
 
 Start the application locally with:
 
 ```powershell
-.\dist\ImageMetadataOverlay\ImageMetadataOverlay.exe
+.\dist\ImageMetadataOverlay.exe
 ```
 
 ## Deploy
 
-The current `launcher.spec` is configured for a PyInstaller `onedir` build.
-Copy or zip the entire `dist\ImageMetadataOverlay` directory for deployment.
-Do not distribute only `ImageMetadataOverlay.exe`, because it depends on the
-DLLs, Python runtime, templates, fonts, PROJ files, and SOSI lookup data beside
-it.
+`launcher.spec` is set to `ONEFILE = True`, so the whole app (Python runtime,
+DLLs, templates, fonts, PROJ files and SOSI lookup data) is packed into
+`ImageMetadataOverlay.exe`. Give the end user only that file; it can be placed
+anywhere, for example on the Desktop. No Python installation is needed.
 
-The recipient can extract the folder anywhere writable and run
-`ImageMetadataOverlay.exe`. No Python installation or virtual environment is
-required on the recipient's machine.
+At each start the exe unpacks itself to a temporary `_MEI…` folder in
+`%TEMP%` (about 180 MB), so it takes around 20 seconds before the browser
+opens. The folder is removed when the app exits normally; ending the process
+from Task Manager leaves it behind.
 
 ## Verification
 
 After each build:
 
-1. Start `ImageMetadataOverlay.exe` from the release folder.
+1. Copy `distImageMetadataOverlay.exe` alone to another folder (e.g. the Desktop) and start it.
 2. Confirm that the browser opens at `http://127.0.0.1:8000`.
 3. Load a JPG and generate a preview.
 4. If chainage is used, load a SOSI file and confirm that it can list and select a line.
 5. If polygon overlays are used, load a GeoPackage and confirm that a layer can be selected.
 
-## Optional Single File Build
+## Optional Folder Build
 
-Set `ONEFILE = True` in `launcher.spec` and rerun `build.ps1` to produce a
-single executable in `dist`. This is easier to share but starts more slowly,
-because PyInstaller extracts bundled files to a temporary folder at launch.
-
-Restore `ONEFILE = False` for the standard, faster `onedir` deployment.
+Set `ONEFILE = False` in `launcher.spec` and rerun `build.ps1` to build
+`dist\ImageMetadataOverlay\` instead: a folder with the exe and an `_internal`
+folder. It starts faster because nothing is unpacked at launch, but the whole
+folder must be shipped together: the exe alone fails with
+"Failed to load Python DLL".
