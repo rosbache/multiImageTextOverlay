@@ -597,6 +597,7 @@
     <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>
   </svg>
   <h1>Image Metadata Overlay &nbsp;<span>// Web UI</span></h1>
+  <button class="btn" id="btn-quit" style="margin-left:auto;padding:4px 12px;font-size:.78rem" title="Stop the app. Close it this way rather than from Task Manager, so its temporary files are removed.">Quit</button>
 </header>
 
 <div class="main">
@@ -1957,6 +1958,31 @@ function startProgressStream(jobId, total) {
     document.getElementById('btn-process-selected').disabled = state.selectedSet.size === 0;
   };
 }
+
+// ── Quit the app ──
+async function quitApp() {
+  if (!confirm('Quit Image Metadata Overlay?
+
+Staged location edits that have not been processed will be lost.')) return;
+  try {
+    let res = await fetch('/api/shutdown', { method: 'POST' });
+    if (res.status === 409) {
+      if (!confirm('Images are still being processed. Quit anyway? Unfinished images will not be saved.')) return;
+      res = await fetch('/api/shutdown?force=true', { method: 'POST' });
+    }
+    if (!res.ok) { setStatus('Could not quit the app', 'err'); return; }
+  } catch (e) {
+    setStatus('Could not quit the app: ' + e.message, 'err');
+    return;
+  }
+  if (state.sseSource) state.sseSource.close();
+  if (_geocodePollTimer) clearInterval(_geocodePollTimer);
+  document.body.innerHTML =
+    '<div style="margin:auto;text-align:center;color:var(--muted);font-size:1rem;line-height:1.8">' +
+    '<div style="font-size:1.3rem;color:var(--text)">Image Metadata Overlay has been closed.</div>' +
+    'You can close this browser tab. Start the app again to continue.</div>';
+}
+document.getElementById('btn-quit').addEventListener('click', quitApp);
 
 // ── Quality range display ──
 document.getElementById('s-output-quality').addEventListener('input', e => {

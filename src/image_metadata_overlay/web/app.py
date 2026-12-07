@@ -12,7 +12,9 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from image_metadata_overlay.paths import resource_path
 from image_metadata_overlay.web.state import AppState
-from image_metadata_overlay.web.routes import export, geo, images, processing, settings
+from image_metadata_overlay.web.routes import (
+    app_control, export, geo, images, processing, settings,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -34,6 +36,7 @@ def create_app() -> FastAPI:
     app.include_router(processing.router)
     app.include_router(geo.router)
     app.include_router(export.router)
+    app.include_router(app_control.router)
     return app
 
 

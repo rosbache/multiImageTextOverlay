@@ -51,8 +51,9 @@ anywhere, for example on the Desktop. No Python installation is needed.
 
 At each start the exe unpacks itself to a temporary `_MEI…` folder in
 `%TEMP%` (about 180 MB), so it takes around 20 seconds before the browser
-opens. The folder is removed when the app exits normally; ending the process
-from Task Manager leaves it behind.
+opens. The app has no window: users stop it with the **Quit** button at the top
+right of the web page, which removes that folder. Ending the exe from Task
+Manager instead usually leaves the folder behind.
 
 ## Verification
 

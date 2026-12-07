@@ -63,10 +63,18 @@ if __name__ == "__main__":
     threading.Thread(target=_open_browser, daemon=True).start()
 
     import uvicorn
-    uvicorn.run(
-        "image_metadata_overlay.web.app:app",
+    from image_metadata_overlay.web.app import app
+
+    server = uvicorn.Server(uvicorn.Config(
+        app,
         host=HOST,
         port=PORT,
         log_config=None,   # disable uvicorn's colored formatter (crashes without a console)
         log_level="warning",
-    )
+        # Quit must not hang on an open progress stream
+        timeout_graceful_shutdown=5,
+    ))
+    # Lets the UI's Quit button (/api/shutdown) stop the server cleanly; a normal
+    # exit is what removes the single-file exe's unpacked temp folder.
+    app.state.uvicorn_server = server
+    server.run()
