@@ -8,6 +8,7 @@ to the app rather than keyed per session.
 from typing import Optional
 
 from image_metadata_overlay.config import OverlayConfig
+from image_metadata_overlay.services import address_store
 
 
 class AppState:
@@ -16,8 +17,9 @@ class AppState:
     def __init__(self) -> None:
         # Job tracking: job_id -> {status, processed, total, results, ...}
         self.jobs: dict[str, dict] = {}
-        # Geocoding cache: (rounded lat, rounded lon) -> address string
-        self.address_cache: dict[tuple, Optional[str]] = {}
+        # Geocoding cache: (rounded lat, rounded lon) -> address string,
+        # pre-filled from the address cache file so known places need no lookup
+        self.address_cache: dict[tuple, Optional[str]] = address_store.all_entries()
         # Staged location edits: filename -> {"lat", "lon", "edited"}
         self.location_overrides: dict[str, dict] = {}
         # Live background-geocoding progress

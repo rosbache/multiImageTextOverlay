@@ -32,7 +32,9 @@ def _get_geocoder():
 def reverse_geocode(lat: float, lon: float, timeout: int = 5) -> Optional[str]:
     """
     Reverse geocode coordinates to a street + city address string.
-    Uses an in-memory cache and respects Nominatim's 1 req/sec rate limit.
+    Checks the in-memory cache, then the persistent address cache file
+    (services.address_store), before asking Nominatim (max 1 req/sec).
+    Successful lookups are saved to the file for later sessions.
 
     Args:
         lat: Latitude in decimal degrees
@@ -48,6 +50,13 @@ def reverse_geocode(lat: float, lon: float, timeout: int = 5) -> Optional[str]:
     if key in _geocode_cache:
         logging.debug(f"Geocode cache hit for {key}")
         return _geocode_cache[key]
+
+    from image_metadata_overlay.services import address_store
+    stored = address_store.get(lat, lon)
+    if stored:
+        logging.debug(f"Address cache file hit for {key}")
+        _geocode_cache[key] = stored
+        return stored
 
     # Rate limit: 1 request per second (Nominatim usage policy)
     elapsed = time.time() - _last_geocode_time
@@ -75,6 +84,7 @@ def reverse_geocode(lat: float, lon: float, timeout: int = 5) -> Optional[str]:
             address = ', '.join(parts) if parts else None
 
         _geocode_cache[key] = address
+        address_store.put(lat, lon, address)
         logging.debug(f"Geocoded ({lat:.5f}, {lon:.5f}) -> {address}")
         return address
 
