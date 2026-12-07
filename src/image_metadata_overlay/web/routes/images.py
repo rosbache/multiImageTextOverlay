@@ -70,14 +70,15 @@ def _generate_preview_sync(input_path: str, cfg: OverlayConfig, ctx,
         if not success:
             raise RuntimeError("process_image returned False")
 
-        img = Image.open(str(out_path))
-        max_width = 1200
-        if img.width > max_width:
-            ratio = max_width / img.width
-            img = img.resize((max_width, int(img.height * ratio)), Image.LANCZOS)
+        # Close the file handle before the finally block unlinks it (Windows locks open files)
+        with Image.open(str(out_path)) as img:
+            max_width = 1200
+            if img.width > max_width:
+                ratio = max_width / img.width
+                img = img.resize((max_width, int(img.height * ratio)), Image.LANCZOS)
 
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=85)
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=85)
         return buf.getvalue()
     finally:
         if out_path.exists():
@@ -126,13 +127,15 @@ async def upload_images(background_tasks: BackgroundTasks, request: Request,
     for upload in files:
         if not upload.filename:
             continue
-        suffix = Path(upload.filename).suffix.lower()
-        if suffix not in (".jpg", ".jpeg"):
+        # Strip any client-supplied directory parts (e.g. folder uploads, "../")
+        name = Path(upload.filename.replace("\\", "/")).name
+        suffix = Path(name).suffix.lower()
+        if not name or suffix not in (".jpg", ".jpeg") or name in saved:
             continue
-        dest = session_dir / upload.filename
+        dest = session_dir / name
         content = await upload.read()
         dest.write_bytes(content)
-        saved.append(upload.filename)
+        saved.append(name)
 
     if not saved:
         session_dir.rmdir()
@@ -254,7 +257,7 @@ async def get_thumbnail(source_folder: str, filename: str, max_size: int = 320):
 
 
 @router.post("/api/update-location")
-async def update_location(req: LocationUpdateRequest, request: Request):
+def update_location(req: LocationUpdateRequest, request: Request):
     """Stage or reset a location override for an image."""
     state = _state(request)
     if req.reset:
@@ -275,7 +278,7 @@ async def update_location(req: LocationUpdateRequest, request: Request):
         "edited": True
     }
 
-    # Update address cache in background
+    # Warm the address cache (blocking call; this endpoint runs in the threadpool)
     from image_metadata_overlay.core.exif import reverse_geocode
     key = (round(req.lat, 6), round(req.lon, 6))
     if key not in state.address_cache:

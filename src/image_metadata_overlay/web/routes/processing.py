@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import shutil
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -35,7 +36,33 @@ def _run_batch_job(job_id: str, jpg_files: list[Path], output_dir: Path,
     """
     state.jobs[job_id]["status"] = "running"
     state.jobs[job_id]["total"] = len(jpg_files)
+    results = []
+    try:
+        results = _run_batch(jpg_files, output_dir, cfg, collision_mode, max_workers,
+                             address_map, chainage_map, state.jobs[job_id],
+                             edited_map, polygon_map)
+    except Exception as e:
+        # Never leave the job stuck in "running": the SSE stream would never end
+        logger.exception(f"Batch job {job_id} failed")
+        results = [
+            {"file": f.name, "success": False, "message": f"batch failed: {e}",
+             "output_file": None}
+            for f in jpg_files
+        ]
+    finally:
+        state.jobs[job_id]["results"] = results
+        state.jobs[job_id]["status"] = "done"
 
+        # Publish results into the export context so /api/export-html can build a report
+        if (state.last_export_context is not None
+                and state.last_export_context.get("job_id") == job_id):
+            state.last_export_context["results"] = results
+            state.last_export_context["status"] = "done"
+
+
+def _run_batch(jpg_files, output_dir, cfg, collision_mode, max_workers,
+               address_map, chainage_map, job, edited_map, polygon_map) -> list:
+    """Run the worker pool, updating *job* progress as each image finishes."""
     _edited_map = edited_map or {}
     _polygon_map = polygon_map or {}
     process_args = [
@@ -60,20 +87,13 @@ def _run_batch_job(job_id: str, jpg_files: list[Path], output_dir: Path,
                 success, fname, msg, out_name = False, name, str(e), None
             results.append({"file": fname, "success": success, "message": msg,
                             "output_file": out_name})
-            state.jobs[job_id]["processed"] += 1
-            state.jobs[job_id]["current_file"] = fname
-
-    state.jobs[job_id]["status"] = "done"
-    state.jobs[job_id]["results"] = results
-
-    # Publish results into the export context so /api/export-html can build a report
-    if state.last_export_context is not None and state.last_export_context.get("job_id") == job_id:
-        state.last_export_context["results"] = results
-        state.last_export_context["status"] = "done"
+            job["processed"] += 1
+            job["current_file"] = fname
+    return results
 
 
 @router.post("/api/process")
-async def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks,
+def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks,
                            request: Request):
     """Start batch image processing. Returns job_id for SSE progress tracking."""
     state = _state(request)
@@ -195,7 +215,9 @@ async def job_progress(job_id: str, request: Request):
 
     async def event_stream():
         while True:
-            job = state.jobs.get(job_id, {})
+            job = state.jobs.get(job_id)
+            if job is None:
+                break
             payload = {
                 "status": job.get("status"),
                 "processed": job.get("processed", 0),
@@ -231,14 +253,16 @@ async def cleanup_session():
     from image_metadata_overlay.web.routes.images import TEMP_UPLOAD_DIR
 
     removed = 0
+    if not TEMP_UPLOAD_DIR.exists():
+        return {"removed": 0}
     for item in TEMP_UPLOAD_DIR.iterdir():
-        if item.is_file():
-            item.unlink(missing_ok=True)
-            removed += 1
-        elif item.is_dir():
-            for f in item.rglob("*"):
-                if f.is_file():
-                    f.unlink(missing_ok=True)
-                    removed += 1
-            item.rmdir()
+        try:
+            if item.is_dir():
+                removed += sum(1 for f in item.rglob("*") if f.is_file())
+                shutil.rmtree(item)
+            else:
+                item.unlink(missing_ok=True)
+                removed += 1
+        except OSError as e:
+            logger.warning(f"Could not remove {item}: {e}")
     return {"removed": removed}

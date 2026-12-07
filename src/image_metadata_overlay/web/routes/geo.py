@@ -56,7 +56,7 @@ async def upload_sosi_line(request: Request, file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="Uploaded file must be .sos or .sosi")
     session_dir = TEMP_UPLOAD_DIR / uuid.uuid4().hex
     session_dir.mkdir(parents=True, exist_ok=True)
-    dest = session_dir / file.filename
+    dest = session_dir / Path(file.filename.replace("\\", "/")).name
     content = await file.read()
     dest.write_bytes(content)
     try:
@@ -224,7 +224,7 @@ async def upload_gpkg(request: Request, file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="Uploaded file must be .gpkg or .geojson")
     session_dir = TEMP_UPLOAD_DIR / uuid.uuid4().hex
     session_dir.mkdir(parents=True, exist_ok=True)
-    dest = session_dir / file.filename
+    dest = session_dir / Path(file.filename.replace("\\", "/")).name
     content = await file.read()
     dest.write_bytes(content)
     try:

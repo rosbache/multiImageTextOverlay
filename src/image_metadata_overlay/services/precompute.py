@@ -103,15 +103,13 @@ def build_address_map(jpg_files: list[Path], show_address: bool,
     """Resolve an address per image: cache first, on-demand geocode for misses."""
     address_map: dict[str, Optional[str]] = {}
     if show_address:
-        from image_metadata_overlay.core.exif import extract_exif_data, reverse_geocode
+        from image_metadata_overlay.core.exif import reverse_geocode
         for f in jpg_files:
             addr = lookup_address(f, ctx)
             if addr is None:
                 # Cache miss — geocode now using the correct coordinates for this image
                 try:
-                    meta = extract_exif_data(str(f), filename=f.stem)
-                    lat = meta.get("_lat_decimal")
-                    lon = meta.get("_lon_decimal")
+                    lat, lon = _coords_for(f, ctx)
                     if lat is not None and lon is not None:
                         key = (round(lat, 6), round(lon, 6))
                         if key not in ctx.address_cache:

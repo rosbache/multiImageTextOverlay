@@ -9,7 +9,11 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
      crossorigin=""/>
-  
+  <!-- Leaflet JS (must load before the app script, which calls L.map) -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+     crossorigin=""></script>
+
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -463,14 +467,32 @@
       box-shadow: 0 2px 4px rgba(0,0,0,.3);
     }
     
+    #map-chainage-summary.hidden { display: none; }
+
     .leaflet-popup-content {
       color: #222;
-      font-size: .85rem;
+      font-size: .78rem;
+      line-height: 1.3;
+      margin: 8px 10px;
     }
     .leaflet-popup-content strong {
       display: block;
       margin-bottom: 4px;
     }
+    /* Marker popup: thumbnail box height follows the map height (see _updatePopupThumbSize) */
+    .map-popup { width: 200px; }
+    .map-popup strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .map-popup-thumb {
+      display: block;
+      width: 100%;
+      height: var(--popup-thumb-h, 110px);
+      object-fit: contain;
+      background: #eee;
+      border-radius: 4px;
+      margin: 2px 0 4px;
+    }
+    .map-popup-thumb.hidden { display: none; }
+    .map-popup-meta { overflow-wrap: anywhere; }
     .edited-marker {
       filter: hue-rotate(90deg) brightness(1.2);
     }
@@ -887,7 +909,7 @@
     <!-- Map (below, larger) -->
     <div id="map-container">
       <div id="map"></div>
-      <div id="map-chainage-summary">Last chainage: -</div>
+      <div id="map-chainage-summary" class="hidden">Last chainage: -</div>
       <div class="map-controls">
         <button class="btn" id="btn-draw-rect" title="Draw rectangle to select images (Ctrl/Shift still works on markers)">Select Area</button>
         <button class="btn" id="btn-reset-location" disabled title="Reset selected image location">Reset Location</button>
@@ -980,6 +1002,11 @@ let state = {
 let previewDebounceTimer = null;
 
 // ── Helpers ──
+function _escHtml(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
 function rgb2hex(r, g, b) {
   return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
 }
@@ -1382,7 +1409,7 @@ function populateImageList(images, sourceFolder, summary) {
     div.className = 'img-item';
     // checkbox indicator + name + edit indicator
     const editIndicator = '<span class="edit-indicator" style="display:none;color:var(--warning);margin-left:4px;" title="Location edited">📍</span>';
-    div.innerHTML = `<span class="check"></span><span class="item-name">${name}</span>${editIndicator}<span class="geo-status-pill" data-status="missing">Missing</span>`;
+    div.innerHTML = `<span class="check"></span><span class="item-name">${_escHtml(name)}</span>${editIndicator}<span class="geo-status-pill" data-status="missing">Missing</span>`;
     div.title = name;
     div.dataset.name = name;
     div.addEventListener('click', e => handleItemClick(name, div, e));
@@ -1426,17 +1453,7 @@ function handleItemClick(name, el, e) {
     return;
   }
 
-  document.querySelectorAll('.img-item').forEach(i => i.classList.remove('active'));
-  el.classList.add('active');
-  state.selectedImage = name;
-  state.lastSelectionAnchor = name;
-  document.getElementById('preview-filename').textContent = name;
-  document.getElementById('btn-preview').disabled = false;
-  updatePreviewToolbar();
-  updateMapSelectionMarkers();
-  updatePreviewNavUI();
-  schedulePreviewUpdate();
-  loadExifData(name, state.sourceFolder);
+  selectImage(name, el);
 }
 
 function handleMarkerClick(filename, nativeEvent) {
@@ -1486,7 +1503,11 @@ function selectImage(name, el) {
   document.getElementById('btn-preview').disabled = false;
   updatePreviewToolbar();
   updateMapSelectionMarkers();
+  highlightSelectedMarker();
+  updateMapControls();
+  updateGeoSummary();
   updatePreviewNavUI();
+  _updatePolygonPreviewValue();
   schedulePreviewUpdate();
   loadExifData(name, state.sourceFolder);
 }
@@ -1564,7 +1585,7 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     selectAllImages();
   }
-  if (e.key === 'Escape') {
+  if (e.key === 'Escape' && !isTyping) {
     clearSelection();
   }
 });
@@ -1686,8 +1707,10 @@ document.getElementById('btn-copy-coords').addEventListener('click', async () =>
 });
 
 // ── Generate preview ──
+let _previewRequestSeq = 0;
 async function previewSelectedImage({ quiet = false } = {}) {
   if (!state.selectedImage) return;
+  const seq = ++_previewRequestSeq;
   const spinner = document.getElementById('preview-spinner');
   const img = document.getElementById('preview-img');
   const placeholder = document.getElementById('preview-placeholder');
@@ -1705,12 +1728,14 @@ async function previewSelectedImage({ quiet = false } = {}) {
         settings: gatherSettings(),
       }),
     });
+    if (seq !== _previewRequestSeq) return;  // a newer preview was requested
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
       if (!quiet) setStatus(err.detail || 'Preview failed', 'err');
       return;
     }
     const d = await res.json();
+    if (seq !== _previewRequestSeq) return;
     img.src = 'data:image/jpeg;base64,' + d.image;
     img.style.display = 'block';
     placeholder.style.display = 'none';
@@ -1719,13 +1744,14 @@ async function previewSelectedImage({ quiet = false } = {}) {
   } catch (e) {
     if (!quiet) setStatus('Preview error: ' + e.message, 'err');
   } finally {
-    spinner.classList.remove('active');
+    if (seq === _previewRequestSeq) spinner.classList.remove('active');
   }
 }
 
 document.getElementById('btn-preview').addEventListener('click', () => previewSelectedImage());
 
 // ── EXIF info panel ──
+let _exifRequestSeq = 0;
 async function loadExifData(filename, sourceFolder) {
   const panel = document.getElementById('exif-panel');
   const metaHeader = document.getElementById('exif-meta-header');
@@ -1736,12 +1762,15 @@ async function loadExifData(filename, sourceFolder) {
   panel.classList.add('visible');
   metaHeader.textContent = 'Loading…';
   sectionsEl.innerHTML = '';
+  const seq = ++_exifRequestSeq;
 
   try {
     const params = new URLSearchParams({ filename, source_folder: sourceFolder });
     const res = await fetch(`/api/exif?${params}`);
+    if (seq !== _exifRequestSeq) return;  // a newer image was selected
     if (!res.ok) { metaHeader.textContent = 'Could not load EXIF data.'; return; }
     const d = await res.json();
+    if (seq !== _exifRequestSeq) return;
 
     // Header: dimensions + file size
     const sizeKb = d.file_size_bytes ? (d.file_size_bytes / 1024).toFixed(0) + ' KB' : '—';
@@ -1762,7 +1791,7 @@ async function loadExifData(filename, sourceFolder) {
       table.className = 'exif-table';
       for (const [key, val] of Object.entries(tags)) {
         const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${key}</td><td>${val}</td>`;
+        tr.innerHTML = `<td>${_escHtml(key)}</td><td>${_escHtml(val)}</td>`;
         table.appendChild(tr);
       }
       sectionsEl.appendChild(table);
@@ -2064,6 +2093,7 @@ function _formatChainageExact(chainageM, prefix) {
 function updateLastChainageExactInfo() {
   const el = document.getElementById('chainage-last-exact');
   const mapEl = document.getElementById('map-chainage-summary');
+  mapEl.classList.toggle('hidden', !lineActive);
   if (!lineActive || activeLineTotalLengthExactM == null) {
     el.textContent = 'Last chainage (exact): -';
     mapEl.textContent = 'Last chainage: -';
@@ -2104,6 +2134,8 @@ function initMap() {
     attribution: '&copy; <a href="https://www.kartverket.no/">Kartverket</a>',
     maxNativeZoom: 18, maxZoom: 20
   }).addTo(map);
+  map.on('resize', _updatePopupThumbSize);
+  _updatePopupThumbSize();
   
   // Load image locations (and the active line if one is set)
   refreshMapLocations().then(() => {
@@ -2148,7 +2180,7 @@ async function refreshMapLocations() {
           title: loc.filename
         });
         
-        marker.bindPopup(_buildMarkerPopup(loc));
+        _bindMarkerPopup(marker, loc);
         
         marker.on('click', (e) => handleMarkerClick(loc.filename, e.originalEvent));
         marker.on('dragend', (e) => onMarkerDrag(loc.filename, e.target.getLatLng()));
@@ -2178,13 +2210,10 @@ async function refreshMapLocations() {
 }
 
 function selectImageFromMap(filename) {
-  state.selectedImage = filename;
-  updateImageList();
-  updateMapSelectionMarkers();
-  highlightSelectedMarker();
-  updateMapControls();
-  updateGeoSummary();
-  updatePreviewNavUI();
+  // Same as clicking the list item: preview, EXIF and toolbar follow the marker
+  const el = document.querySelector(`.img-item[data-name="${CSS.escape(filename)}"]`);
+  selectImage(filename, el);
+  el?.scrollIntoView({ block: 'nearest' });
 }
 
 function highlightSelectedMarker() {
@@ -2211,27 +2240,41 @@ async function onMarkerDrag(filename, latlng) {
       })
     });
     
-    if (res.ok) {
-      const marker = markers[filename];
-      marker.getElement()?.classList.add('edited-marker');
-      
-      // Update local state
-      if (imageLocations[filename]) {
-        imageLocations[filename].edited = true;
-        imageLocations[filename].lat = latlng.lat;
-        imageLocations[filename].lon = latlng.lng;
-      }
-      
-      // Update image list to show edited indicator
-      updateImageList();
-      updateMapControls();
-      updatePreviewToolbar();
-      updateGeoSummary();
-      
-      setStatus(`Updated location for ${filename}`, 'ok');
+    const marker = markers[filename];
+    const loc = imageLocations[filename];
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      if (marker && loc && loc.lat != null) marker.setLatLng([loc.lat, loc.lon]);
+      setStatus(err.detail || 'Failed to update location', 'err');
+      return;
     }
+    marker?.getElement()?.classList.add('edited-marker');
+
+    // Update local state
+    if (loc) {
+      loc.edited = true;
+      loc.status = 'edited';
+      loc.lat = latlng.lat;
+      loc.lon = latlng.lng;
+      loc.address = null;  // the old address no longer applies
+    }
+
+    // Update image list to show edited indicator
+    updateImageList();
+    updateMapControls();
+    updatePreviewToolbar();
+    updateGeoSummary();
+    if (lineActive) await fetchAndUpdateChainages();
+    if (polygonLayerActive) await fetchPolygonValues();
+    if (marker && loc) _bindMarkerPopup(marker, loc);
+    if (filename === state.selectedImage) schedulePreviewUpdate();
+
+    setStatus(`Updated location for ${filename}`, 'ok');
   } catch (e) {
     console.error('Failed to update location:', e);
+    const marker = markers[filename];
+    const loc = imageLocations[filename];
+    if (marker && loc && loc.lat != null) marker.setLatLng([loc.lat, loc.lon]);
     setStatus('Failed to update location', 'err');
   }
 }
@@ -2428,14 +2471,27 @@ function resetPreviewZoom() {
     handle.classList.add('resizing');
     e.preventDefault();
   });
+  const SPLIT_KEY = 'previewSplitFraction_v1';
+  const saved = parseFloat(localStorage.getItem(SPLIT_KEY));
+  if (saved > 0.1 && saved < 0.9) wrapper.style.height = (saved * 100) + '%';
+
+  let _raf = 0;
   document.addEventListener('mousemove', (e) => {
     if (!_resizing) return;
     const panelRect = panel.getBoundingClientRect();
     const newH = Math.min(Math.max(e.clientY - panelRect.top, 140), panelRect.height - 150);
     wrapper.style.height = newH + 'px';
+    if (!_raf) _raf = requestAnimationFrame(() => { _raf = 0; if (map) map.invalidateSize(); });
   });
   document.addEventListener('mouseup', () => {
-    if (_resizing) { _resizing = false; handle.classList.remove('resizing'); }
+    if (!_resizing) return;
+    _resizing = false;
+    handle.classList.remove('resizing');
+    const panelH = panel.getBoundingClientRect().height;
+    const frac = wrapper.getBoundingClientRect().height / panelH;
+    wrapper.style.height = (frac * 100) + '%';  // keep the split when the window resizes
+    try { localStorage.setItem(SPLIT_KEY, String(frac)); } catch (_) {}
+    if (map) map.invalidateSize();
   });
 })();
 
@@ -2443,12 +2499,38 @@ function resetPreviewZoom() {
 
 function _buildMarkerPopup(loc) {
   const ch = chainageMap[loc.filename];
-  const chText = ch ? `<br><span style="color:#ff8c00">${ch.formatted}</span>` : '';
-  const thumbUrl = `/api/thumbnail?source_folder=${encodeURIComponent(state.sourceFolder)}&filename=${encodeURIComponent(loc.filename)}`;
-  return `<strong>${loc.filename}</strong><br>
-    <img src="${thumbUrl}" alt="" style="max-width:240px;max-height:180px;margin:2px 0 4px;border-radius:4px;display:block;">
-    ${(loc.lat||0).toFixed(6)}, ${(loc.lon||0).toFixed(6)}<br>
-    ${loc.address || 'No address'}${chText}`;
+  const chText = ch && ch.formatted ? `<br><span style="color:#ff8c00">${_escHtml(ch.formatted)}</span>` : '';
+  const thumbUrl = `/api/thumbnail?source_folder=${encodeURIComponent(state.sourceFolder)}&filename=${encodeURIComponent(loc.filename)}&max_size=240`;
+  const thumbCls = _popupThumbHidden ? 'map-popup-thumb hidden' : 'map-popup-thumb';
+  return `<div class="map-popup">
+    <strong title="${_escHtml(loc.filename)}">${_escHtml(loc.filename)}</strong>
+    <img class="${thumbCls}" src="${thumbUrl}" alt="">
+    <div class="map-popup-meta">${(loc.lat||0).toFixed(6)}, ${(loc.lon||0).toFixed(6)}<br>
+    ${_escHtml(loc.address || 'No address')}${chText}</div></div>`;
+}
+
+function _bindMarkerPopup(marker, loc) {
+  marker.bindPopup(_buildMarkerPopup(loc), {
+    maxWidth: 220, minWidth: 200, autoPanPadding: [8, 8],
+  });
+}
+
+// Fit the popup thumbnail to the map height so the popup never overflows the map.
+let _popupThumbHidden = false;
+function _updatePopupThumbSize() {
+  const mapEl = document.getElementById('map');
+  if (!mapEl) return;
+  // ~150 px of the map is taken by the marker icon, popup text, padding and tip
+  const h = Math.min(130, mapEl.clientHeight - 150);
+  const hidden = h < 40;
+  mapEl.style.setProperty('--popup-thumb-h', Math.max(h, 40) + 'px');
+  if (hidden !== _popupThumbHidden) {
+    _popupThumbHidden = hidden;
+    mapEl.querySelectorAll('.map-popup-thumb').forEach(img => img.classList.toggle('hidden', hidden));
+    Object.entries(markers).forEach(([filename, marker]) => {
+      if (imageLocations[filename]) _bindMarkerPopup(marker, imageLocations[filename]);
+    });
+  }
 }
 
 function _populateKurveDropdown(kurves) {
@@ -2583,7 +2665,7 @@ async function clearLine() {
     if (chainageMarkerLayer) { map.removeLayer(chainageMarkerLayer); chainageMarkerLayer = null; }
     // Rebuild marker popups without chainage
     Object.entries(markers).forEach(([filename, marker]) => {
-      if (imageLocations[filename]) marker.bindPopup(_buildMarkerPopup(imageLocations[filename]));
+      if (imageLocations[filename]) _bindMarkerPopup(marker, imageLocations[filename]);
     });
   }
   document.getElementById('line-status').textContent = '';
@@ -2617,7 +2699,8 @@ function renderLine(geojsonLine, markersGeojson) {
         fillOpacity: 1.0, weight: 1,
       });
       // Show label when raw chainage is a multiple of the label interval
-      if (rawChainage % labelIntervalM < 0.1) {
+      const rem = ((rawChainage % labelIntervalM) + labelIntervalM) % labelIntervalM;
+      if (rem < 0.1 || labelIntervalM - rem < 0.1) {
         circle.bindTooltip(label, {
           permanent: true, direction: 'right',
           className: 'chainage-tooltip', offset: [4, 0]
@@ -2650,7 +2733,7 @@ async function fetchAndUpdateChainages() {
     // Update all open popups
     Object.entries(markers).forEach(([filename, marker]) => {
       if (imageLocations[filename]) {
-        marker.bindPopup(_buildMarkerPopup(imageLocations[filename]));
+        _bindMarkerPopup(marker, imageLocations[filename]);
       }
     });
   } catch (e) {
@@ -2858,7 +2941,7 @@ function renderPolygonLayer(geojson) {
           className: 'polygon-label',
           sticky: false,
         });
-        layer.bindPopup(`<strong>${String(name)}</strong>`);
+        layer.bindPopup(`<strong>${_escHtml(name)}</strong>`);
       }
     },
   }).addTo(map);
@@ -2925,23 +3008,8 @@ refreshMapLocations = async function () {
   if (polygonLayerActive) await fetchPolygonValues();
 };
 
-// Update the "selected image → polygon value" hint when selection changes
-const _origSelectImageFromMap = selectImageFromMap;
-selectImageFromMap = function (filename) {
-  _origSelectImageFromMap.apply(this, arguments);
-  _updatePolygonPreviewValue();
-};
-
-// Also update on list-item click by patching handleItemClick's post effect
-document.addEventListener('click', () => setTimeout(_updatePolygonPreviewValue, 0), true);
-
 
 </script>
-
-<!-- Leaflet JS -->
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-     crossorigin=""></script>
 
 </body>
 </html>

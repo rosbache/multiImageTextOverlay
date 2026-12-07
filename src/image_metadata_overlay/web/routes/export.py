@@ -46,7 +46,7 @@ async def export_html_report(request: Request):
 
 
 @router.post("/api/export-html-from-folder")
-async def export_html_from_folder(req: FolderExportRequest, request: Request):
+def export_html_from_folder(req: FolderExportRequest, request: Request):
     """Build a report ZIP straight from a folder of (already processed) images.
 
     Images are bundled as-is and never modified: staged location overrides are
@@ -97,7 +97,7 @@ async def export_html_from_folder(req: FolderExportRequest, request: Request):
         ],
     }
     try:
-        zip_path = await asyncio.to_thread(build_export_zip, ctx)
+        zip_path = build_export_zip(ctx)
     except Exception as e:
         logger.error(f"Folder HTML export failed: {e}")
         raise HTTPException(status_code=500, detail=f"HTML export failed: {e}")
