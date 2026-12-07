@@ -25,6 +25,7 @@ def settings_to_config(s: OverlaySettings) -> OverlayConfig:
         add_text_overlay=s.add_text_overlay,
         show_address=s.show_address,
         geocoder_timeout=s.geocoder_timeout,
+        address_reuse_radius_m=s.address_radius_m,
         file_collision_mode=s.file_collision_mode,
         max_workers=s.max_workers,
         show_chainage=s.show_chainage,

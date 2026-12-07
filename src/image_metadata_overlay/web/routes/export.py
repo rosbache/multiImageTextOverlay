@@ -69,6 +69,7 @@ def export_html_from_folder(req: FolderExportRequest, request: Request):
 
     from image_metadata_overlay.web.processing_helpers import settings_to_config
     cfg = settings_to_config(req.settings)
+    state.address_radius_m = req.settings.address_radius_m
 
     ctx = {
         "job_id": None,

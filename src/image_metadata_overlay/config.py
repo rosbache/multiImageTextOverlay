@@ -45,6 +45,7 @@ _KEY_MAP = {
     "DIRECTION_PRECISION": "direction_precision",
     "SHOW_ADDRESS": "show_address",
     "GEOCODER_TIMEOUT": "geocoder_timeout",
+    "ADDRESS_REUSE_RADIUS_M": "address_reuse_radius_m",
     "MAX_WORKERS": "max_workers",
     "SHOW_CHAINAGE": "show_chainage",
     "CHAINAGE_PREFIX": "chainage_prefix",
@@ -89,6 +90,8 @@ class OverlayConfig:
     # Address
     show_address: bool = True
     geocoder_timeout: int = 10
+    # Reuse a saved address from within this many metres instead of a new lookup
+    address_reuse_radius_m: float = 10.0
     # Processing
     max_workers: int = 4
     # Chainage / reference line
@@ -160,6 +163,9 @@ class OverlayConfig:
             raise ValueError("DIRECTION_PRECISION must be 8 or 16")
         if self.project_info is not None and not isinstance(self.project_info, str):
             raise ValueError("PROJECT_INFO must be a string or None")
+        if (not isinstance(self.address_reuse_radius_m, (int, float))
+                or not 0 <= self.address_reuse_radius_m <= 1000):
+            raise ValueError("ADDRESS_REUSE_RADIUS_M must be a number between 0 and 1000")
         if not isinstance(self.chainage_precision, (int, float)) or self.chainage_precision < 1:
             raise ValueError("CHAINAGE_PRECISION must be a number ≥ 1")
         return True

@@ -716,6 +716,11 @@
           <label>Geocoder timeout (s)
             <input type="number" id="s-geocoder-timeout" min="1" max="30" />
           </label>
+          <label title="Images within this distance of a place looked up before reuse its saved address, without a new online lookup">Reuse saved address within (m)
+            <input type="number" id="s-address-radius" min="0" max="1000" step="1" value="10" />
+          </label>
+          <button class="btn btn-blue" id="btn-geocode" disabled title="Look up addresses online, in the background, for loaded images that have none yet">Look up addresses</button>
+          <div id="geocode-status" style="font-size:.72rem;color:var(--muted);min-height:1em"></div>
         </div>
       </details>
 
@@ -1002,6 +1007,10 @@ let state = {
 let previewDebounceTimer = null;
 
 // ── Helpers ──
+function _addressRadius() {
+  const v = parseFloat(document.getElementById('s-address-radius').value);
+  return Number.isFinite(v) ? Math.min(Math.max(v, 0), 1000) : 10;
+}
 function _escHtml(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -1045,6 +1054,7 @@ function applyBasicSettingsToForm(d) {
   document.getElementById('s-direction-precision').value = String(d.direction_precision);
   document.getElementById('s-show-address').checked = d.show_address;
   document.getElementById('s-geocoder-timeout').value = d.geocoder_timeout;
+  if (d.address_radius_m !== undefined) document.getElementById('s-address-radius').value = d.address_radius_m;
   document.getElementById('s-output-quality').value = d.output_quality;
   document.getElementById('quality-val').textContent = d.output_quality;
   document.getElementById('s-file-collision').value = d.file_collision_mode;
@@ -1121,6 +1131,7 @@ function gatherSettings() {
     direction_precision: parseInt(document.getElementById('s-direction-precision').value),
     show_address: document.getElementById('s-show-address').checked,
     geocoder_timeout: parseInt(document.getElementById('s-geocoder-timeout').value) || 5,
+    address_radius_m: _addressRadius(),
     output_quality: parseInt(document.getElementById('s-output-quality').value) || 95,
     file_collision_mode: document.getElementById('s-file-collision').value,
     max_workers: parseInt(document.getElementById('s-max-workers').value) || 4,
@@ -1356,7 +1367,7 @@ function updateGeoSummary() {
         previewEl.textContent = `${state.selectedImage}: could not read EXIF metadata`;
         previewEl.className = 'geo-status-summary err';
       } else if (loc.has_gps && loc.lat != null && loc.lon != null) {
-        previewEl.textContent = `${state.selectedImage}: coordinates available${loc.status === 'address-pending' ? ' — address lookup pending' : ''}`;
+        previewEl.textContent = `${state.selectedImage}: coordinates available${loc.status === 'address-pending' ? ' — no address yet' : ''}`;
         previewEl.className = 'geo-status-summary ok';
       } else {
         previewEl.textContent = `${state.selectedImage}: no coordinates available`;
@@ -1399,6 +1410,7 @@ function populateImageList(images, sourceFolder, summary) {
 
   if (images.length === 0) {
     list.innerHTML = '<p class="no-images">No JPG images found.</p>';
+    document.getElementById('btn-geocode').disabled = true;
     document.getElementById('btn-process').disabled = true;
     document.getElementById('btn-export-report').disabled = true;
     return;
@@ -1418,6 +1430,7 @@ function populateImageList(images, sourceFolder, summary) {
 
   document.getElementById('btn-process').disabled = false;
   document.getElementById('btn-export-report').disabled = false;
+  document.getElementById('btn-geocode').disabled = false;
 }
 
 function handleItemClick(name, el, e) {
@@ -1534,7 +1547,7 @@ function updateImageList() {
         badge.textContent = 'Error';
         badge.className = 'geo-status-pill err';
       } else if (loc?.status === 'address-pending') {
-        badge.textContent = 'Pending';
+        badge.textContent = 'No addr';
         badge.className = 'geo-status-pill warn';
       } else if (loc?.has_gps && loc.lat != null && loc.lon != null) {
         badge.textContent = 'GPS';
@@ -1608,8 +1621,8 @@ document.getElementById('btn-load-folder').addEventListener('click', async () =>
     }
     const d = await res.json();
     populateImageList(d.images, d.source_folder, d.summary);
-    setStatus(`Loaded ${formatSummary(d.summary)}. Address lookup running in background…`, 'ok');
-    startGeocodePolling();
+    setStatus(`Loaded ${formatSummary(d.summary)}.`, 'ok');
+    stopGeocodePolling();
     
     // Refresh map if it exists
     if (map) {
@@ -1644,7 +1657,7 @@ async function handleFiles(fileList) {
     const d = await res.json();
     populateImageList(d.images, d.source_folder, d.summary);
     setStatus(`Uploaded ${formatSummary(d.summary)}.`, 'ok');
-    startGeocodePolling();
+    stopGeocodePolling();
     
     // Refresh map if it exists
     if (map) {
@@ -1970,9 +1983,9 @@ document.getElementById('s-output-quality').addEventListener('input', e => {
   setTimeout(() => { if (!map) initMap(); }, 0);
 })();
 
-// ── Geocode progress polling ──
+// ── Address lookup (started by the "Look up addresses" button) ──
 let _geocodePollTimer = null;
-let _geocodeDoneShown = false;
+let _geocodePollCount = 0;
 
 function _hideGeocodeBadge() {
   document.getElementById('geocode-badge').classList.remove('visible');
@@ -1980,62 +1993,122 @@ function _hideGeocodeBadge() {
   document.getElementById('geocode-badge').querySelector('.geo-spinner').style.display = '';
 }
 
-function _updateGeocodeBadge(running, done, total) {
-  const badge    = document.getElementById('geocode-badge');
-  const badgeLbl = document.getElementById('geocode-badge-label');
-  const barWrap  = document.getElementById('geocode-bar-wrap');
-  const bar      = document.getElementById('geocode-bar');
-  const barLbl   = document.getElementById('geocode-bar-label');
-  const spinner  = badge.querySelector('.geo-spinner');
+function _setGeocodeButton(running) {
+  const btn = document.getElementById('btn-geocode');
+  btn.textContent = running ? 'Stop lookup' : 'Look up addresses';
+  btn.classList.toggle('btn-amber', running);
+  btn.classList.toggle('btn-blue', !running);
+  btn.disabled = !running && !state.sourceFolder;
+}
 
-  if (running) {
-    _geocodeDoneShown = false;
-    badge.classList.add('visible');
-    badgeLbl.textContent = `${done} / ${total}`;
-    spinner.style.display = '';
-    barWrap.classList.add('visible');
-    bar.max = total; bar.value = done;
-    barLbl.textContent = `Addresses ${done} / ${total}`;
-  } else if (done > 0 && total > 0 && !_geocodeDoneShown) {
-    // Show "done" flash once, then auto-hide after 3 s
-    _geocodeDoneShown = true;
-    badge.classList.add('visible');
-    badgeLbl.textContent = `\u2713 ${done} / ${total}`;
-    spinner.style.display = 'none';
-    barWrap.classList.add('visible');
-    bar.max = total; bar.value = done;
-    barLbl.textContent = `Addresses done (${done})`;
-    setTimeout(_hideGeocodeBadge, 3000);
-  }
-  // else: already hidden or done-flash already queued — do nothing
+function _updateGeocodeBadge(d) {
+  const badge = document.getElementById('geocode-badge');
+  const barWrap = document.getElementById('geocode-bar-wrap');
+  const bar = document.getElementById('geocode-bar');
+  badge.classList.add('visible');
+  barWrap.classList.add('visible');
+  badge.querySelector('.geo-spinner').style.display = d.running ? '' : 'none';
+  document.getElementById('geocode-badge-label').textContent =
+    `${d.running ? '' : '\u2713 '}${d.done} / ${d.total}`;
+  bar.max = Math.max(d.total, 1);
+  bar.value = d.done;
+  document.getElementById('geocode-bar-label').textContent =
+    d.running ? `Addresses ${d.done} / ${d.total}` : `Addresses done (${d.done})`;
+}
+
+function stopGeocodePolling() {
+  if (_geocodePollTimer) { clearInterval(_geocodePollTimer); _geocodePollTimer = null; }
+  _setGeocodeButton(false);
 }
 
 async function _pollGeocodeOnce() {
   try {
     const res = await fetch('/api/geocode-progress');
-    if (!res.ok) return false;
+    if (!res.ok) return;
     const d = await res.json();
-    _updateGeocodeBadge(d.running, d.done, d.total);
-    const stillActive = d.running || (d.total > 0 && d.done < d.total);
-    if (!stillActive) {
-      clearInterval(_geocodePollTimer);
-      _geocodePollTimer = null;
+    _updateGeocodeBadge(d);
+    document.getElementById('geocode-status').textContent = d.running
+      ? `Looking up… ${d.done} / ${d.total} (${d.looked_up} online)`
+      : `Done: ${d.looked_up} looked up online, ${d.done - d.looked_up} already known or without GPS`;
+    // Show new addresses on the map/list every few seconds while running
+    if (d.running && ++_geocodePollCount % 6 === 0) await refreshAddresses();
+    if (!d.running) {
+      stopGeocodePolling();
+      await refreshAddresses();
+      setTimeout(_hideGeocodeBadge, 3000);
     }
-    return stillActive;
-  } catch (_) { return false; }
+  } catch (_) { /* try again on the next tick */ }
 }
 
-function startGeocodePolling() {
-  _geocodeDoneShown = false;
-  if (_geocodePollTimer) { clearInterval(_geocodePollTimer); _geocodePollTimer = null; }
-  // First poll after 300 ms to let the background task register
-  setTimeout(async () => {
-    const stillActive = await _pollGeocodeOnce();
-    // Keep polling only if geocoding is still in progress after first check
-    if (stillActive && !_geocodePollTimer) {
-      _geocodePollTimer = setInterval(_pollGeocodeOnce, 800);
+async function startAddressLookup() {
+  if (!state.sourceFolder) { setStatus('Load images first', 'err'); return; }
+  try {
+    const res = await fetch('/api/geocode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source_folder: state.sourceFolder,
+        radius_m: _addressRadius(),
+        timeout: parseInt(document.getElementById('s-geocoder-timeout').value) || 5,
+      }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      setStatus(err.detail || 'Could not start address lookup', 'err');
+      return;
     }
-  }, 300);
+    setStatus('Address lookup started in the background', 'info');
+    _geocodePollCount = 0;
+    _setGeocodeButton(true);
+    if (_geocodePollTimer) clearInterval(_geocodePollTimer);
+    _geocodePollTimer = setInterval(_pollGeocodeOnce, 800);
+    _pollGeocodeOnce();
+  } catch (e) {
+    setStatus('Error: ' + e.message, 'err');
+  }
+}
+
+async function stopAddressLookup() {
+  try { await fetch('/api/geocode-cancel', { method: 'POST' }); } catch (_) {}
+  stopGeocodePolling();
+  document.getElementById('geocode-status').textContent = 'Lookup stopped';
+  _hideGeocodeBadge();
+  await refreshAddresses();
+}
+
+document.getElementById('btn-geocode').addEventListener('click', () => {
+  _geocodePollTimer ? stopAddressLookup() : startAddressLookup();
+});
+// A new radius changes which saved addresses match: refresh what is shown
+document.getElementById('s-address-radius').addEventListener('change', () => {
+  if (state.sourceFolder) refreshAddresses();
+});
+
+// Update addresses/status in place: keeps markers, open popups and the map view as they are
+async function refreshAddresses() {
+  if (!state.sourceFolder) return;
+  try {
+    const params = new URLSearchParams({ source_folder: state.sourceFolder, radius_m: _addressRadius() });
+    const res = await fetch(`/api/image-locations?${params}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    for (const fresh of data.locations) {
+      const loc = imageLocations[fresh.filename];
+      if (!loc) continue;
+      loc.address = fresh.address;
+      loc.status = fresh.status;
+      loc.status_detail = fresh.status_detail;
+      const marker = markers[fresh.filename];
+      if (marker) {
+        if (marker.getPopup()) marker.setPopupContent(_buildMarkerPopup(loc));
+        else _bindMarkerPopup(marker, loc);
+      }
+    }
+    updateImageList();
+    updateGeoSummary();
+  } catch (e) {
+    console.error('Failed to refresh addresses', e);
+  }
 }
 
 // ── Map & Location Management ──
@@ -2159,7 +2232,8 @@ async function refreshMapLocations() {
   if (!state.sourceFolder || !map) return;
   
   try {
-    const res = await fetch(`/api/image-locations?source_folder=${encodeURIComponent(state.sourceFolder)}`);
+    const params = new URLSearchParams({ source_folder: state.sourceFolder, radius_m: _addressRadius() });
+    const res = await fetch(`/api/image-locations?${params}`);
     if (!res.ok) return;
     
     const data = await res.json();
@@ -2201,8 +2275,8 @@ async function refreshMapLocations() {
     }
 
     updateMapSelectionMarkers();
+    updateImageList();
     updateGeoSummary();
-    
     updateMapControls();
   } catch (e) {
     console.error('Failed to load image locations:', e);

@@ -16,6 +16,7 @@ from typing import Optional, Protocol
 
 from image_metadata_overlay.config import OverlayConfig
 from image_metadata_overlay.geo.polygons import lookup_polygon_value
+from image_metadata_overlay.services import address_store
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 class LookupContext(Protocol):
     """State provider for precomputation (satisfied by web ``AppState``)."""
     address_cache: dict
+    address_radius_m: float
     location_overrides: dict
     geocode_progress: dict
     active_line: Optional[dict]
@@ -60,69 +62,106 @@ def _coords_for(f: Path, ctx: LookupContext) -> tuple:
         return None, None
 
 
+def cached_address(ctx: LookupContext, lat: Optional[float],
+                   lon: Optional[float]) -> Optional[str]:
+    """Address already known for (lat, lon), without any online lookup.
+
+    Checks the session cache, then the address cache file for a saved address
+    within ``ctx.address_radius_m`` metres.
+    """
+    if lat is None or lon is None:
+        return None
+    key = (round(lat, 6), round(lon, 6))
+    addr = ctx.address_cache.get(key)
+    if addr:
+        return addr
+    addr = address_store.find_near(lat, lon, getattr(ctx, "address_radius_m", 0.0))
+    if addr:
+        ctx.address_cache[key] = addr
+    return addr
+
+
 def lookup_address(image_path: Path, ctx: LookupContext) -> Optional[str]:
-    """Look up the cached address for an image, checking overrides first."""
+    """Known address for an image (overrides first), without any online lookup."""
     lat, lon = _coords_for(image_path, ctx)
-    if lat is not None and lon is not None:
-        key = (round(lat, 6), round(lon, 6))
-        return ctx.address_cache.get(key)
-    return None
+    return cached_address(ctx, lat, lon)
 
 
-async def geocode_images(jpg_files: list[Path], timeout: int, ctx: LookupContext):
-    """Pre-geocode GPS coordinates for a list of images (runs in thread pool)."""
-    from image_metadata_overlay.core.exif import extract_exif_data, reverse_geocode
+def resolve_address(ctx: LookupContext, lat: float, lon: float,
+                    timeout: int) -> Optional[str]:
+    """Known address for (lat, lon), or look it up online and remember it."""
+    addr = cached_address(ctx, lat, lon)
+    if addr:
+        return addr
+    from image_metadata_overlay.core.exif import reverse_geocode
+    addr = reverse_geocode(lat, lon, timeout=timeout,
+                           reuse_radius_m=getattr(ctx, "address_radius_m", 0.0))
+    ctx.address_cache[(round(lat, 6), round(lon, 6))] = addr
+    return addr
 
-    ctx.geocode_progress["running"] = True
-    ctx.geocode_progress["done"] = 0
-    ctx.geocode_progress["total"] = len(jpg_files)
+
+def start_geocode_run(ctx: LookupContext, total: int) -> int:
+    """Reset progress for a new lookup run; cancels any run in progress."""
+    gp = ctx.geocode_progress
+    gp["generation"] = gp.get("generation", 0) + 1
+    gp.update(running=total > 0, done=0, total=total, looked_up=0)
+    return gp["generation"]
+
+
+def cancel_geocode(ctx: LookupContext) -> None:
+    """Stop a running background lookup after its current request."""
+    gp = ctx.geocode_progress
+    gp["generation"] = gp.get("generation", 0) + 1
+    gp["running"] = False
+
+
+async def geocode_images(jpg_files: list[Path], timeout: int, ctx: LookupContext,
+                         generation: int):
+    """Look up addresses for images that have none yet (runs in thread pool).
+
+    Saved addresses within ``ctx.address_radius_m`` are reused without a
+    request. Stops early when another run starts or the folder changes
+    (``geocode_progress["generation"]`` no longer matches).
+    """
+    gp = ctx.geocode_progress
 
     def geocode_one(f: Path) -> None:
         try:
-            meta = extract_exif_data(str(f), filename=f.stem)
-            lat = meta.get("_lat_decimal")
-            lon = meta.get("_lon_decimal")
-            if lat is not None and lon is not None:
-                key = (round(lat, 6), round(lon, 6))
-                if key not in ctx.address_cache:
-                    ctx.address_cache[key] = reverse_geocode(lat, lon, timeout=timeout)
+            lat, lon = _coords_for(f, ctx)
+            if lat is None or lon is None or cached_address(ctx, lat, lon):
+                return
+            resolve_address(ctx, lat, lon, timeout)
+            gp["looked_up"] += 1
         except Exception as e:
             logger.warning(f"Geocode failed for {f.name}: {e}")
         finally:
-            ctx.geocode_progress["done"] += 1
+            if gp.get("generation") == generation:
+                gp["done"] += 1
 
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     for f in jpg_files:
+        if gp.get("generation") != generation:
+            return  # cancelled or superseded
         await loop.run_in_executor(None, geocode_one, f)
 
-    ctx.geocode_progress["running"] = False
+    if gp.get("generation") == generation:
+        gp["running"] = False
 
 
 def build_address_map(jpg_files: list[Path], show_address: bool,
                       geocoder_timeout: int, ctx: LookupContext) -> dict:
-    """Resolve an address per image: cache first, on-demand geocode for misses."""
+    """Resolve an address per image: known addresses first, online lookup for misses."""
     address_map: dict[str, Optional[str]] = {}
-    if show_address:
-        from image_metadata_overlay.core.exif import reverse_geocode
-        for f in jpg_files:
-            addr = lookup_address(f, ctx)
-            if addr is None:
-                # Cache miss — geocode now using the correct coordinates for this image
-                try:
-                    lat, lon = _coords_for(f, ctx)
-                    if lat is not None and lon is not None:
-                        key = (round(lat, 6), round(lon, 6))
-                        if key not in ctx.address_cache:
-                            ctx.address_cache[key] = reverse_geocode(
-                                lat, lon, timeout=geocoder_timeout
-                            )
-                        addr = ctx.address_cache.get(key)
-                except Exception as e:
-                    logger.warning(f"On-demand geocode failed for {f.name}: {e}")
-            address_map[f.name] = addr
-    else:
-        for f in jpg_files:
-            address_map[f.name] = None
+    for f in jpg_files:
+        addr = None
+        if show_address:
+            try:
+                lat, lon = _coords_for(f, ctx)
+                if lat is not None and lon is not None:
+                    addr = resolve_address(ctx, lat, lon, geocoder_timeout)
+            except Exception as e:
+                logger.warning(f"On-demand geocode failed for {f.name}: {e}")
+        address_map[f.name] = addr
     return address_map
 
 

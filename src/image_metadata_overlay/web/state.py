@@ -8,7 +8,6 @@ to the app rather than keyed per session.
 from typing import Optional
 
 from image_metadata_overlay.config import OverlayConfig
-from image_metadata_overlay.services import address_store
 
 
 class AppState:
@@ -17,13 +16,16 @@ class AppState:
     def __init__(self) -> None:
         # Job tracking: job_id -> {status, processed, total, results, ...}
         self.jobs: dict[str, dict] = {}
-        # Geocoding cache: (rounded lat, rounded lon) -> address string,
-        # pre-filled from the address cache file so known places need no lookup
-        self.address_cache: dict[tuple, Optional[str]] = address_store.all_entries()
+        # Session geocoding cache: (rounded lat, rounded lon) -> address string.
+        # Saved addresses from earlier sessions are found via services.address_store.
+        self.address_cache: dict[tuple, Optional[str]] = {}
+        # Reuse a saved address from within this many metres (set from the UI)
+        self.address_radius_m: float = 10.0
         # Staged location edits: filename -> {"lat", "lon", "edited"}
         self.location_overrides: dict[str, dict] = {}
-        # Live background-geocoding progress
-        self.geocode_progress: dict = {"running": False, "done": 0, "total": 0}
+        # Live background-geocoding progress; bumping "generation" cancels a run
+        self.geocode_progress: dict = {"running": False, "done": 0, "total": 0,
+                                       "looked_up": 0, "generation": 0}
         # Snapshot of the last completed job for the HTML report export
         self.last_export_context: Optional[dict] = None
         # Active SOSI reference line: {"line", "geojson_line", "markers_geojson", ...}

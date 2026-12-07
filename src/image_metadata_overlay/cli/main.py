@@ -150,6 +150,13 @@ Examples:
         action='store_true',
         help='Disable nearest address lookup from GPS coordinates'
     )
+    parser.add_argument(
+        '--address-radius',
+        type=float,
+        metavar='METRES',
+        help=('Reuse a saved address from within this distance instead of a new lookup '
+              f'(default: {DEFAULT_CONFIG.address_reuse_radius_m:g})')
+    )
 
     parser.add_argument(
         '--direction-precision',
@@ -307,6 +314,8 @@ def build_config(args) -> OverlayConfig:
     # Address settings
     if args.no_address:
         cfg = cfg.with_overrides(show_address=False)
+    if args.address_radius is not None:
+        cfg = cfg.with_overrides(address_reuse_radius_m=args.address_radius)
 
     # Project information
     if args.project_info:
@@ -531,7 +540,8 @@ def main():
                 lon = meta.get('_lon_decimal')
                 if lat is not None and lon is not None:
                     address_map[jpg_file.name] = reverse_geocode(
-                        lat, lon, timeout=overlay_cfg.geocoder_timeout
+                        lat, lon, timeout=overlay_cfg.geocoder_timeout,
+                        reuse_radius_m=overlay_cfg.address_reuse_radius_m,
                     )
                 else:
                     address_map[jpg_file.name] = None

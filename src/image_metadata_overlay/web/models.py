@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class FolderRequest(BaseModel):
@@ -39,6 +39,7 @@ class OverlaySettings(BaseModel):
     # Address
     show_address: bool = True
     geocoder_timeout: int = 5
+    address_radius_m: float = Field(10.0, ge=0, le=1000)
     # Output
     output_quality: int = 85
     file_collision_mode: str = "overwrite"
@@ -72,6 +73,13 @@ class FolderExportRequest(BaseModel):
     source_folder: str
     settings: OverlaySettings
     filenames: list[str] = []   # empty = export all images in the folder
+
+
+class GeocodeRequest(BaseModel):
+    source_folder: str
+    radius_m: float = Field(10.0, ge=0, le=1000)
+    timeout: int = 5
+    filenames: list[str] = []   # empty = all images in the folder
 
 
 class LocationUpdateRequest(BaseModel):

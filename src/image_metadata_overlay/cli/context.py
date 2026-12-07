@@ -6,14 +6,13 @@ The CLI has no HTTP session, so this is a lightweight stand-in for the web
 
 from typing import Optional
 
-from image_metadata_overlay.services import address_store
-
 
 class CliContext:
     def __init__(self) -> None:
-        # Pre-filled from the address cache file so known places need no lookup
-        self.address_cache: dict = address_store.all_entries()
+        self.address_cache: dict = {}
+        self.address_radius_m: float = 10.0
         self.location_overrides: dict = {}
-        self.geocode_progress: dict = {"running": False, "done": 0, "total": 0}
+        self.geocode_progress: dict = {"running": False, "done": 0, "total": 0,
+                                       "looked_up": 0, "generation": 0}
         self.active_line: Optional[dict] = None
         self.active_polygon_layer: Optional[dict] = None

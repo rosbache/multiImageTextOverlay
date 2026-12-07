@@ -35,6 +35,7 @@ async def get_settings():
         "direction_precision": d.direction_precision,
         "show_address": d.show_address,
         "geocoder_timeout": d.geocoder_timeout,
+        "address_radius_m": d.address_reuse_radius_m,
         "output_quality": d.output_quality,
         "file_collision_mode": d.file_collision_mode,
         "max_workers": d.max_workers,

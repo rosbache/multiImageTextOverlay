@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 from image_metadata_overlay.config import DEFAULT_CONFIG, OverlayConfig
@@ -88,25 +88,22 @@ def _generate_preview_sync(input_path: str, cfg: OverlayConfig, ctx,
 
 
 @router.post("/api/load-folder")
-async def load_folder(req: FolderRequest, background_tasks: BackgroundTasks,
-                      request: Request):
-    """Scan a folder for JPG images and start async geocoding."""
+async def load_folder(req: FolderRequest, request: Request):
+    """Scan a folder for JPG images.
+
+    Addresses are not looked up here: saved ones show up via
+    /api/image-locations, and the user starts online lookup with /api/geocode.
+    """
     state = _state(request)
     folder = Path(req.path)
     if not folder.exists() or not folder.is_dir():
         raise HTTPException(status_code=400, detail=f"Directory not found: {req.path}")
 
+    precompute.cancel_geocode(state)  # a lookup for the previous folder is no longer wanted
     jpg_files = precompute.get_jpg_files(str(folder))
     if not jpg_files:
         return {"source_folder": str(folder), "images": [],
                 "summary": precompute.build_image_summary([])}
-
-    state.geocode_progress["running"] = True
-    state.geocode_progress["done"] = 0
-    state.geocode_progress["total"] = len(jpg_files)
-    background_tasks.add_task(
-        precompute.geocode_images, jpg_files, DEFAULT_CONFIG.geocoder_timeout, state
-    )
 
     return {
         "source_folder": str(folder),
@@ -116,8 +113,7 @@ async def load_folder(req: FolderRequest, background_tasks: BackgroundTasks,
 
 
 @router.post("/api/upload")
-async def upload_images(background_tasks: BackgroundTasks, request: Request,
-                        files: list[UploadFile] = File(...)):
+async def upload_images(request: Request, files: list[UploadFile] = File(...)):
     """Accept uploaded JPG files and save to a unique per-session temp directory."""
     state = _state(request)
     session_dir = TEMP_UPLOAD_DIR / uuid.uuid4().hex
@@ -142,13 +138,7 @@ async def upload_images(background_tasks: BackgroundTasks, request: Request,
         raise HTTPException(status_code=400, detail="No valid JPG files in upload")
 
     jpg_files = [session_dir / name for name in saved]
-
-    state.geocode_progress["running"] = True
-    state.geocode_progress["done"] = 0
-    state.geocode_progress["total"] = len(jpg_files)
-    background_tasks.add_task(
-        precompute.geocode_images, jpg_files, DEFAULT_CONFIG.geocoder_timeout, state
-    )
+    precompute.cancel_geocode(state)
 
     return {
         "source_folder": str(session_dir),
@@ -158,9 +148,16 @@ async def upload_images(background_tasks: BackgroundTasks, request: Request,
 
 
 @router.get("/api/image-locations")
-async def get_image_locations(source_folder: str, request: Request):
-    """Return locations for all images in the source folder."""
+async def get_image_locations(source_folder: str, request: Request,
+                              radius_m: Optional[float] = None):
+    """Return locations for all images in the source folder.
+
+    Addresses are the ones already known (session or address cache file,
+    within *radius_m* metres); no online lookup happens here.
+    """
     state = _state(request)
+    if radius_m is not None and 0 <= radius_m <= 1000:
+        state.address_radius_m = radius_m
     from image_metadata_overlay.core.exif import extract_exif_data
 
     folder = Path(source_folder)
@@ -201,13 +198,12 @@ async def get_image_locations(source_folder: str, request: Request):
                 edited = False
 
             if has_gps:
-                key = (round(lat, 6), round(lon, 6))
-                address = state.address_cache.get(key)
+                address = precompute.cached_address(state, lat, lon)
                 status = "geolocated"
                 status_detail = "GPS coordinates available."
                 if address is None:
                     status = "address-pending"
-                    status_detail = "Coordinates available, address lookup pending or unavailable."
+                    status_detail = "Coordinates available, address not looked up yet."
             else:
                 status = "missing"
                 status_detail = "No GPS coordinates found in the image metadata."
@@ -278,15 +274,11 @@ def update_location(req: LocationUpdateRequest, request: Request):
         "edited": True
     }
 
-    # Warm the address cache (blocking call; this endpoint runs in the threadpool)
-    from image_metadata_overlay.core.exif import reverse_geocode
-    key = (round(req.lat, 6), round(req.lon, 6))
-    if key not in state.address_cache:
-        try:
-            state.address_cache[key] = reverse_geocode(
-                req.lat, req.lon, timeout=DEFAULT_CONFIG.geocoder_timeout)
-        except Exception as e:
-            logger.warning(f"Geocoding failed for ({req.lat}, {req.lon}): {e}")
+    # Look up the new address (blocking call; this endpoint runs in the threadpool)
+    try:
+        precompute.resolve_address(state, req.lat, req.lon, DEFAULT_CONFIG.geocoder_timeout)
+    except Exception as e:
+        logger.warning(f"Geocoding failed for ({req.lat}, {req.lon}): {e}")
 
     return {
         "status": "updated",
@@ -309,6 +301,7 @@ async def generate_preview(req: PreviewRequest, request: Request):
 
     from image_metadata_overlay.web.processing_helpers import settings_to_config
     cfg = settings_to_config(req.settings)
+    state.address_radius_m = req.settings.address_radius_m
 
     # Compute chainage for this image if a reference line is active
     chainage_str: Optional[str] = None

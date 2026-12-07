@@ -29,17 +29,20 @@ def _get_geocoder():
     return _nominatim_geocoder
 
 
-def reverse_geocode(lat: float, lon: float, timeout: int = 5) -> Optional[str]:
+def reverse_geocode(lat: float, lon: float, timeout: int = 5,
+                    reuse_radius_m: float = 0.0) -> Optional[str]:
     """
     Reverse geocode coordinates to a street + city address string.
     Checks the in-memory cache, then the persistent address cache file
-    (services.address_store), before asking Nominatim (max 1 req/sec).
-    Successful lookups are saved to the file for later sessions.
+    (services.address_store) for a saved address within *reuse_radius_m*
+    metres, before asking Nominatim (max 1 req/sec). Successful lookups are
+    saved to the file for later sessions.
 
     Args:
         lat: Latitude in decimal degrees
         lon: Longitude in decimal degrees
         timeout: Request timeout in seconds
+        reuse_radius_m: Reuse a saved address from within this distance
 
     Returns:
         Address string ("Street N, City") or None if geocoding fails
@@ -52,7 +55,7 @@ def reverse_geocode(lat: float, lon: float, timeout: int = 5) -> Optional[str]:
         return _geocode_cache[key]
 
     from image_metadata_overlay.services import address_store
-    stored = address_store.get(lat, lon)
+    stored = address_store.find_near(lat, lon, reuse_radius_m)
     if stored:
         logging.debug(f"Address cache file hit for {key}")
         _geocode_cache[key] = stored

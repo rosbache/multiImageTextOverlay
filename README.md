@@ -132,7 +132,7 @@ The web interface has three panels and two main views:
 | **Right** | Scrollable list of loaded images; click to select and optionally multi-select for partial processing |
 
 **Loading images:**
-- **Folder tab** â€” type (or paste) a folder path and click *Load*. The server scans the folder and begins looking up addresses in the background.
+- **Folder tab** â€” type (or paste) a folder path and click *Load*. The server scans the folder; addresses saved earlier show up right away. Click *Look up addresses* (Address settings) to look up the rest in the background.
 - **Upload tab** â€” drag-and-drop JPG files onto the drop zone, or click to browse. Files are copied to a temporary folder on the server.
 
 **Processing:**  
@@ -229,6 +229,7 @@ image-overlay -i photos -o processed -p top-right -c 255 255 0 -s 60 --project-i
 --show-direction              Enable image direction display
 --no-direction                Disable image direction display
 --no-address                  Disable nearest address lookup from GPS coordinates
+--address-radius METRES       Reuse a saved address from within this distance (default: 10)
 --direction-precision {8,16}  Cardinal direction precision (8 or 16 sectors)
 --project-info TEXT           Project information text displayed at top
 --overrides FILE              JSON file with GPS location overrides
@@ -328,9 +329,10 @@ When `SHOW_ADDRESS = True`, the tool looks up the nearest street address for eac
 - **Provider**: [Nominatim](https://nominatim.org/) (OpenStreetMap), via the **geopy** library â€” no API key required
 - **Rate limiting**: Nominatim enforces a **1 request per second** policy. The tool respects this automatically.
 - **In-memory cache**: Coordinates rounded to 6 decimal places (~0.1 m precision) are cached so the same location is never looked up twice within a single run.
-- **Address cache file**: Successful lookups are also saved to `%LOCALAPPDATA%\ImageMetadataOverlay\address_cache.json` (`~/.cache/ImageMetadataOverlay/` on other systems; override with the `IMO_ADDRESS_CACHE` environment variable). The file is read when the app starts, so places looked up in earlier sessions need no new lookup. Failed lookups are not saved and are retried next time. Delete the file to clear the cache.
+- **Address cache file**: Successful lookups are also saved to `%LOCALAPPDATA%\ImageMetadataOverlay\address_cache.json` (`~/.cache/ImageMetadataOverlay/` on other systems; override with the `IMO_ADDRESS_CACHE` environment variable). It is checked before every online lookup, so places looked up in earlier sessions need no new lookup. Failed lookups are not saved and are retried next time. Delete the file to clear the cache.
 - **Pre-geocoding in CLI**: All GPS coordinates are resolved in the main process *before* images are dispatched to worker processes, so the cache is shared across all workers.
-- **Pre-geocoding in Web UI**: After loading a folder or uploading files, the server begins geocoding in the background. Preview and batch processing use the cached addresses automatically.
+- **Reuse radius**: An image within *Reuse saved address within (m)* (default 10 m, CLI `--address-radius`) of a saved address gets that address without a new lookup; the nearest one wins. Set it to 0 to match exact coordinates only.
+- **Address lookup in Web UI**: Loading a folder never goes online. Click *Look up addresses* in the Address settings to look up missing addresses in the background (the button turns into *Stop lookup* while running). Processing still looks up any address that is missing when *Lookup nearest address* is on.
 - **Timeout**: Controlled by `GEOCODER_TIMEOUT` in `config.py` (default: 10 seconds). Increase this on slow connections.
 - **Graceful fallback**: If a lookup fails or times out, the address line is simply omitted from the overlay â€” processing continues normally.
 - **Privacy note**: GPS coordinates are sent to the public Nominatim service. For sensitive locations, set `SHOW_ADDRESS = False` or host your own Nominatim instance and update the `user_agent` in `exif_handler.py`.

@@ -16,6 +16,7 @@ empty lookup is retried in a later session.
 
 import json
 import logging
+import math
 import os
 import sys
 import tempfile
@@ -100,6 +101,33 @@ def get(lat: float, lon: float) -> Optional[str]:
     """The cached address for these coordinates, or None."""
     with _lock:
         return _load_locked().get(make_key(lat, lon))
+
+
+def find_near(lat: float, lon: float, radius_m: float = 0.0) -> Optional[str]:
+    """The cached address nearest to (lat, lon) within *radius_m* metres, or None.
+
+    A radius of 0 only matches the exact (rounded) coordinates.
+    """
+    key = make_key(lat, lon)
+    with _lock:
+        entries = _load_locked()
+        exact = entries.get(key)
+        if exact or radius_m <= 0:
+            return exact
+        # Cheap pre-filter on latitude, then an equirectangular distance
+        # (accurate to well under 1 % at these distances).
+        dlat_max = radius_m / 111_320.0
+        cos_lat = math.cos(math.radians(lat))
+        best, best_d2 = None, radius_m * radius_m
+        for (elat, elon), addr in entries.items():
+            if abs(elat - lat) > dlat_max:
+                continue
+            dy = (elat - lat) * 111_320.0
+            dx = (elon - lon) * 111_320.0 * cos_lat
+            d2 = dx * dx + dy * dy
+            if d2 <= best_d2:
+                best, best_d2 = addr, d2
+        return best
 
 
 def put(lat: float, lon: float, address: Optional[str]) -> None:

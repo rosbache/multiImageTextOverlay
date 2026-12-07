@@ -15,7 +15,7 @@ from fastapi.responses import StreamingResponse
 from image_metadata_overlay.config import OverlayConfig
 from image_metadata_overlay.services import precompute
 from image_metadata_overlay.services.batch import process_single_image
-from image_metadata_overlay.web.models import ProcessRequest
+from image_metadata_overlay.web.models import GeocodeRequest, ProcessRequest
 
 logger = logging.getLogger(__name__)
 
@@ -121,13 +121,14 @@ def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks,
 
     from image_metadata_overlay.web.processing_helpers import settings_to_config
     cfg = settings_to_config(req.settings)
+    state.address_radius_m = req.settings.address_radius_m
 
     # Snapshot which files had location edits before overrides are cleared
     edited_map: dict[str, bool] = {f.name: f.name in state.location_overrides for f in jpg_files}
 
     # Write staged location overrides to source EXIF before processing
     if state.location_overrides:
-        from image_metadata_overlay.core.exif import write_gps_to_exif, reverse_geocode
+        from image_metadata_overlay.core.exif import write_gps_to_exif
 
         override_results = []
         for jpg_file in jpg_files:
@@ -143,15 +144,11 @@ def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks,
 
                 # Refresh address cache with new coordinates
                 if success and req.settings.show_address:
-                    key = (round(override['lat'], 6), round(override['lon'], 6))
-                    if key not in state.address_cache:
-                        try:
-                            state.address_cache[key] = reverse_geocode(
-                                override['lat'], override['lon'],
-                                timeout=req.settings.geocoder_timeout
-                            )
-                        except Exception as e:
-                            logger.warning(f"Geocoding failed for override {jpg_file.name}: {e}")
+                    try:
+                        precompute.resolve_address(state, override['lat'], override['lon'],
+                                                   req.settings.geocoder_timeout)
+                    except Exception as e:
+                        logger.warning(f"Geocoding failed for override {jpg_file.name}: {e}")
 
         if override_results:
             logger.info(f"Applied {len(override_results)} location overrides to source EXIF")
@@ -236,14 +233,49 @@ async def job_progress(job_id: str, request: Request):
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
+@router.post("/api/geocode")
+async def start_geocode(req: GeocodeRequest, background_tasks: BackgroundTasks,
+                        request: Request):
+    """Start looking up addresses in the background for images that have none.
+
+    Saved addresses within *radius_m* metres are reused without a request.
+    Starting a new run cancels one that is still going.
+    """
+    state = _state(request)
+    folder = Path(req.source_folder)
+    if not folder.is_dir():
+        raise HTTPException(status_code=400, detail=f"Directory not found: {req.source_folder}")
+    jpg_files = precompute.get_jpg_files(str(folder))
+    if req.filenames:
+        names = set(req.filenames)
+        jpg_files = [f for f in jpg_files if f.name in names]
+    jpg_files.sort()
+
+    state.address_radius_m = req.radius_m
+    generation = precompute.start_geocode_run(state, len(jpg_files))
+    if jpg_files:
+        background_tasks.add_task(
+            precompute.geocode_images, jpg_files, req.timeout, state, generation
+        )
+    return {"total": len(jpg_files)}
+
+
+@router.post("/api/geocode-cancel")
+async def cancel_geocode(request: Request):
+    """Stop the running background address lookup."""
+    precompute.cancel_geocode(_state(request))
+    return {"status": "cancelled"}
+
+
 @router.get("/api/geocode-progress")
 async def get_geocode_progress(request: Request):
     """Return current background geocoding progress."""
-    state = _state(request)
+    gp = _state(request).geocode_progress
     return {
-        "running": state.geocode_progress["running"],
-        "done": state.geocode_progress["done"],
-        "total": state.geocode_progress["total"],
+        "running": gp["running"],
+        "done": gp["done"],
+        "total": gp["total"],
+        "looked_up": gp.get("looked_up", 0),
     }
 
 
