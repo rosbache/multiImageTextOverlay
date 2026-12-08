@@ -1961,9 +1961,7 @@ function startProgressStream(jobId, total) {
 
 // ── Quit the app ──
 async function quitApp() {
-  if (!confirm('Quit Image Metadata Overlay?
-
-Staged location edits that have not been processed will be lost.')) return;
+  if (!confirm('Quit Image Metadata Overlay?\n\nStaged location edits that have not been processed will be lost.')) return;
   try {
     let res = await fetch('/api/shutdown', { method: 'POST' });
     if (res.status === 409) {
