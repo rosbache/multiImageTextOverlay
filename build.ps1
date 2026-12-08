@@ -2,16 +2,17 @@ $ErrorActionPreference = "Stop"
 
 Set-Location $PSScriptRoot
 
-$python = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
-if (-not (Test-Path $python)) {
-    throw "Virtual environment not found at .venv. Create it and install dependencies before building."
+if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+    throw "uv not found. Install it with: winget install astral-sh.uv"
 }
 
-& $python -m pip install -e .
-& $python -m pip install "PyInstaller>=6.20,<7"
+# Install exactly the versions in uv.lock (app + dev group with PyInstaller)
+uv sync --locked
+if ($LASTEXITCODE -ne 0) { throw "uv sync failed. If uv.lock is out of date, run 'uv lock' first." }
 
 Remove-Item -Recurse -Force build, dist -ErrorAction SilentlyContinue
-& $python -m PyInstaller --noconfirm --clean launcher.spec
+uv run --locked pyinstaller --noconfirm --clean launcher.spec
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
 
 $onefile = Join-Path $PSScriptRoot "dist\ImageMetadataOverlay.exe"
 if (Test-Path $onefile) {

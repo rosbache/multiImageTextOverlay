@@ -7,17 +7,11 @@ the user's default browser.
 ## Prerequisites
 
 - Windows
-- Python installed
-- A project virtual environment at `.venv`
-- A TrueType font at `fonts\\arial.ttf`
+- [uv](https://docs.astral.sh/uv/): `winget install astral-sh.uv`
 
-Create the environment once, from the repository root:
-
-```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e .
-```
+uv provides Python 3.14 (pinned in `.python-version`) and installs the exact
+package versions from `uv.lock` into `.venv`, so nothing else needs to be set
+up. To prepare the environment by hand, run `uv sync` in the repository root.
 
 ## Build
 
@@ -27,8 +21,10 @@ Run the build script from PowerShell:
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-The script installs the required dependencies, clears previous `build` and
-`dist` folders, and builds using `launcher.spec`.
+The script runs `uv sync --locked` (app dependencies plus PyInstaller from the
+dev group), clears previous `build` and `dist` folders, and builds using
+`launcher.spec`. If it reports that `uv.lock` is out of date, run `uv lock`
+and commit the updated lock file.
 
 The release is a single file:
 
