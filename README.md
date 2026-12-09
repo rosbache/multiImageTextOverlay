@@ -155,6 +155,15 @@ The web interface has three panels and two main views:
 - **Folder tab** — type (or paste) a folder path and click *Load*. The server scans the folder; addresses saved earlier show up right away. Click *Look up addresses* (Address settings) to look up the rest in the background.
 - **Upload tab** — drag-and-drop JPG files onto the drop zone, or click to browse. Files are copied to a temporary folder on the server.
 
+**Selecting images:**
+- **Click** an image in the right-hand list to preview it.
+- **Ctrl+click** adds an image to the selection, or removes it.
+- **Shift+click** selects every image between the last one clicked and this one.
+- **Ctrl+A** selects all images; **Esc** clears the selection.
+- The same clicks work on the map markers, and *Select Area* on the map selects all images inside a rectangle you draw.
+
+The selection is what *Process Selected* processes. These hints are also shown at the top of the image list.
+
 **Processing:**  
 Click *Process All* to batch-process every loaded image, or *Process Selected* to process only the currently selected subset. A progress bar and live status message update as each file completes. Output is written to the *Output folder* field (defaults to `<input folder>/processed` if left blank).
 

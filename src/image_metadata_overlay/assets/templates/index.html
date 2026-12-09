@@ -246,6 +246,9 @@
     .selection-bar.visible { display: flex; }
     .selection-bar span { font-size: .75rem; color: #e9a020; flex: 1; }
     .no-images { color: var(--muted); font-size: .8rem; text-align: center; padding: 20px 10px; }
+    .select-hint { color: var(--muted); font-size: .72rem; line-height: 1.5; padding: 0 2px 8px; }
+    .select-hint kbd { font-family: inherit; font-size: .68rem; background: var(--input-bg); border: 1px solid var(--border);
+                       border-radius: 3px; padding: 0 4px; color: var(--text); }
     .folder-summary { color: var(--accent2); font-size: .75rem; padding: 0 2px 8px; line-height: 1.4; }
     .geo-status-pill { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: .68rem; color: var(--muted); }
     .geo-status-pill.ok { color: var(--success); }
@@ -959,6 +962,12 @@
       <button class="btn" id="btn-clear-selection" style="padding:3px 9px;font-size:.73rem">Clear</button>
     </div>
     <div class="panel-scroll">
+      <div class="select-hint" id="select-hint" title="Process Selected handles only the selected images. The same clicks work on map markers.">
+        <b>Click</b> an image to preview it.<br>
+        <kbd>Ctrl</kbd>+click to add or remove it from the selection.<br>
+        <kbd>Shift</kbd>+click to select every image up to it.<br>
+        <kbd>Ctrl</kbd>+<kbd>A</kbd> selects all, <kbd>Esc</kbd> clears. Works on map markers too.
+      </div>
       <div id="folder-summary" class="folder-summary" style="display:none"></div>
       <div id="geo-summary" class="geo-status-summary" style="display:none"></div>
       <div id="image-list">
