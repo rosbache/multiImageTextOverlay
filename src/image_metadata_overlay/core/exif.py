@@ -7,12 +7,15 @@ Extracts DateTime and GPS location data from JPG image EXIF metadata.
 import time
 import piexif
 import logging
-from typing import Optional, Tuple, Dict
-from pyproj import Transformer
+from typing import TYPE_CHECKING, Optional, Tuple, Dict
 from image_metadata_overlay.config import DEFAULT_CONFIG, OverlayConfig
 
-# Cache for coordinate transformers (one per process)
-_transformer_cache: Dict[int, Transformer] = {}
+if TYPE_CHECKING:
+    from pyproj import Transformer
+
+# Cache for coordinate transformers (one per process). pyproj is imported on
+# first use rather than at module load, to keep app startup fast.
+_transformer_cache: Dict[int, "Transformer"] = {}
 
 # Cache for geocoding results (avoids duplicate requests for the same coordinates)
 _geocode_cache: Dict[Tuple[float, float], Optional[str]] = {}
@@ -234,7 +237,7 @@ def degrees_to_cardinal(degrees: float, precision: int = 8) -> str:
     return directions[index]
 
 
-def get_transformer(target_epsg: int) -> Transformer:
+def get_transformer(target_epsg: int) -> "Transformer":
     """
     Get or create a cached coordinate transformer.
     Uses a cache to avoid recreating transformers for each image.
@@ -246,6 +249,7 @@ def get_transformer(target_epsg: int) -> Transformer:
         Transformer object for WGS84 to target CRS
     """
     if target_epsg not in _transformer_cache:
+        from pyproj import Transformer
         _transformer_cache[target_epsg] = Transformer.from_crs(
             "EPSG:4326",  # WGS84 (GPS standard)
             f"EPSG:{target_epsg}",
