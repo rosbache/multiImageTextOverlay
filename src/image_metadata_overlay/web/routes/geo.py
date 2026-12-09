@@ -1,8 +1,9 @@
-"""Geospatial endpoints: SOSI reference lines / chainage, GeoPackage polygon layers."""
+"""Geospatial endpoints: SOSI/LandXML reference lines / chainage, GeoPackage polygon layers."""
 
 import logging
 import uuid
 from pathlib import Path
+from typing import Optional
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 
@@ -27,57 +28,82 @@ def _state(request: Request):
 # Reference line / chainage endpoints
 # ---------------------------------------------------------------------------
 
+_LINE_SUFFIXES = (".sos", ".sosi", ".xml", ".landxml")
+
+
+def _list_line_file(path: str, near_lat: Optional[float], near_lon: Optional[float]) -> dict:
+    """List the lines of a SOSI or LandXML file in a common response shape."""
+    from image_metadata_overlay.geo import landxml
+    if landxml.is_landxml_path(path):
+        try:
+            kurves = landxml.list_alignments(path)
+            epsg, epsg_reason = landxml.guess_epsg(path, near_lat, near_lon)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Failed to parse LandXML file: {e}")
+        return {"kind": "landxml", "kurves": kurves, "epsg": epsg, "epsg_reason": epsg_reason}
+    try:
+        from image_metadata_overlay.geo import chainage as cc
+        kurves = cc.list_sosi_kurves(path)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to parse SOSI file: {e}")
+    return {"kind": "sosi", "kurves": kurves, "epsg": None, "epsg_reason": ""}
+
+
 @router.post("/api/load-sosi-line-path")
 async def load_sosi_line_path(req: LoadLinePathRequest, request: Request):
-    """Parse a SOSI file at *req.path* and return the list of available KURVEs."""
+    """Parse a SOSI or LandXML file at *req.path* and list its lines/alignments."""
     state = _state(request)
     path = Path(req.path)
     if not path.exists() or not path.is_file():
         raise HTTPException(status_code=400, detail=f"File not found: {req.path}")
-    if path.suffix.lower() not in (".sos", ".sosi"):
-        raise HTTPException(status_code=400, detail="File must be a .sos or .sosi file")
-    try:
-        from image_metadata_overlay.geo import chainage as cc
-        kurves = cc.list_sosi_kurves(str(path))
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to parse SOSI file: {e}")
-    state.sosi_temp_path = str(path)
-    return {"kurves": kurves, "source_path": str(path)}
+    if path.suffix.lower() not in _LINE_SUFFIXES:
+        raise HTTPException(status_code=400,
+                            detail="File must be SOSI (.sos/.sosi) or LandXML (.xml/.landxml)")
+    info = _list_line_file(str(path), req.near_lat, req.near_lon)
+    state.line_file_path = str(path)
+    return {**info, "source_path": str(path)}
 
 
 @router.post("/api/upload-sosi-line")
-async def upload_sosi_line(request: Request, file: UploadFile = File(...)):
-    """Accept an uploaded SOSI file and return the list of available KURVEs."""
+async def upload_sosi_line(request: Request, file: UploadFile = File(...),
+                           near_lat: Optional[float] = None,
+                           near_lon: Optional[float] = None):
+    """Accept an uploaded SOSI or LandXML file and list its lines/alignments."""
     state = _state(request)
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename")
     suffix = Path(file.filename).suffix.lower()
-    if suffix not in (".sos", ".sosi"):
-        raise HTTPException(status_code=400, detail="Uploaded file must be .sos or .sosi")
+    if suffix not in _LINE_SUFFIXES:
+        raise HTTPException(status_code=400,
+                            detail="Uploaded file must be SOSI (.sos/.sosi) or LandXML (.xml/.landxml)")
     session_dir = TEMP_UPLOAD_DIR / uuid.uuid4().hex
     session_dir.mkdir(parents=True, exist_ok=True)
     dest = session_dir / Path(file.filename.replace("\\", "/")).name
     content = await file.read()
     dest.write_bytes(content)
     try:
-        from image_metadata_overlay.geo import chainage as cc
-        kurves = cc.list_sosi_kurves(str(dest))
-    except Exception as e:
+        info = _list_line_file(str(dest), near_lat, near_lon)
+    except HTTPException:
         dest.unlink(missing_ok=True)
-        raise HTTPException(status_code=400, detail=f"Failed to parse SOSI file: {e}")
-    state.sosi_temp_path = str(dest)
-    return {"kurves": kurves, "source_path": str(dest)}
+        raise
+    state.line_file_path = str(dest)
+    return {**info, "source_path": str(dest)}
 
 
 @router.post("/api/select-kurve")
 async def select_kurve(req: SelectKurveRequest, request: Request):
-    """Load a specific KURVE from the current SOSI file and store it as the active line."""
+    """Load one line (SOSI KURVE or LandXML alignment) as the active line."""
     state = _state(request)
-    if state.sosi_temp_path is None:
-        raise HTTPException(status_code=400, detail="No SOSI file loaded. Load a file first.")
+    if state.line_file_path is None:
+        raise HTTPException(status_code=400, detail="No line file loaded. Load a file first.")
+    from image_metadata_overlay.geo import chainage as cc
+    from image_metadata_overlay.geo import landxml
     try:
-        from image_metadata_overlay.geo import chainage as cc
-        line = cc.load_sosi_line(state.sosi_temp_path, req.object_id, reverse=req.reverse)
+        if landxml.is_landxml_path(state.line_file_path):
+            # Stationing comes from the alignment, so it is never reversed
+            line = landxml.load_alignment(state.line_file_path, req.object_id, epsg=req.epsg)
+        else:
+            line = cc.load_sosi_line(state.line_file_path, req.object_id, reverse=req.reverse)
         geojson_line = cc.get_line_geojson(line)
         markers_geojson = cc.get_chainage_markers_geojson(
             line, interval_m=req.interval_m,
@@ -91,15 +117,17 @@ async def select_kurve(req: SelectKurveRequest, request: Request):
             "start_m": req.start_m,
         }
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to load KURVE {req.object_id}: {e}")
+        raise HTTPException(status_code=400, detail=f"Failed to load line {req.object_id}: {e}")
     return {
         "geojson_line": geojson_line,
         "markers_geojson": markers_geojson,
         "total_length_m": round(line.total_length, 1),
         "total_length_exact_m": line.total_length,
+        "station_start_m": line.station_start,
         "epsg": line.epsg,
         "object_id": line.object_id,
         "object_type": line.object_type,
+        "name": line.name,
     }
 
 
@@ -124,6 +152,7 @@ async def get_line_geometry(request: Request, interval_m: float = 25.0, start_m:
         "markers_geojson": markers,
         "total_length_m": round(state.active_line["line"].total_length, 1),
         "total_length_exact_m": state.active_line["line"].total_length,
+        "station_start_m": state.active_line["line"].station_start,
         "epsg": state.active_line["line"].epsg,
     }
 

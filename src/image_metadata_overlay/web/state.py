@@ -28,10 +28,10 @@ class AppState:
                                        "looked_up": 0, "generation": 0}
         # Snapshot of the last completed job for the HTML report export
         self.last_export_context: Optional[dict] = None
-        # Active SOSI reference line: {"line", "geojson_line", "markers_geojson", ...}
+        # Active reference line (SOSI or LandXML): {"line", "geojson_line", "markers_geojson", ...}
         self.active_line: Optional[dict] = None
-        # Path of the currently loaded SOSI file
-        self.sosi_temp_path: Optional[str] = None
+        # Path of the currently loaded line file (SOSI or LandXML)
+        self.line_file_path: Optional[str] = None
         # Active polygon layer state (see geo.polygons.load_polygon_layer)
         self.active_polygon_layer: Optional[dict] = None
         # Path of the currently loaded GeoPackage

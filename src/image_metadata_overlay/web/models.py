@@ -91,11 +91,15 @@ class LocationUpdateRequest(BaseModel):
 
 class LoadLinePathRequest(BaseModel):
     path: str
+    # Centre of the images, used to guess a LandXML file's coordinate system
+    near_lat: Optional[float] = None
+    near_lon: Optional[float] = None
 
 
 class SelectKurveRequest(BaseModel):
     object_id: int
     reverse: bool = False
+    epsg: Optional[int] = None   # LandXML only: overrides/sets the coordinate system
     interval_m: float = 25.0
     start_m: float = 0.0
 

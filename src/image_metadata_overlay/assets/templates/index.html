@@ -56,6 +56,8 @@
     }
     header h1 { font-size: 1.1rem; font-weight: 600; letter-spacing: .02em; }
     header span { color: var(--accent); }
+    #app-info { margin-left: auto; color: var(--muted); font-size: .72rem; text-align: right; line-height: 1.3; }
+    #btn-help { text-decoration: none; }
 
     /* ── Main layout ── */
     .main {
@@ -244,6 +246,9 @@
     .selection-bar.visible { display: flex; }
     .selection-bar span { font-size: .75rem; color: #e9a020; flex: 1; }
     .no-images { color: var(--muted); font-size: .8rem; text-align: center; padding: 20px 10px; }
+    .select-hint { color: var(--muted); font-size: .72rem; line-height: 1.5; padding: 0 2px 8px; }
+    .select-hint kbd { font-family: inherit; font-size: .68rem; background: var(--input-bg); border: 1px solid var(--border);
+                       border-radius: 3px; padding: 0 4px; color: var(--text); }
     .folder-summary { color: var(--accent2); font-size: .75rem; padding: 0 2px 8px; line-height: 1.4; }
     .geo-status-pill { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: .68rem; color: var(--muted); }
     .geo-status-pill.ok { color: var(--success); }
@@ -597,7 +602,9 @@
     <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/>
   </svg>
   <h1>Image Metadata Overlay &nbsp;<span>// Web UI</span></h1>
-  <button class="btn" id="btn-quit" style="margin-left:auto;padding:4px 12px;font-size:.78rem" title="Stop the app. Close it this way rather than from Task Manager, so its temporary files are removed.">Quit</button>
+  <div id="app-info"></div>
+  <a class="btn" id="btn-help" href="/help" target="_blank" rel="noopener" style="padding:4px 12px;font-size:.78rem" title="Open the user guide in a new tab">User guide</a>
+  <button class="btn" id="btn-quit" style="padding:4px 12px;font-size:.78rem" title="Stop the app. Close it this way rather than from Task Manager, so its temporary files are removed.">Quit</button>
 </header>
 
 <div class="main">
@@ -755,25 +762,47 @@
         <summary>Line / Chainage</summary>
         <div class="settings-body">
           <!-- Load from path -->
-          <label>SOSI file path</label>
+          <label>Line file path (SOSI or LandXML)</label>
           <div class="sosi-load-row">
-            <input type="text" id="s-sosi-path" placeholder="C:\path\to\file.sos" style="background:var(--input-bg);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:.82rem;padding:5px 8px;outline:none;" />
+            <input type="text" id="s-sosi-path" placeholder="C:\path\to\file.sos or .xml" style="background:var(--input-bg);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:.82rem;padding:5px 8px;outline:none;" />
             <button class="btn" id="btn-load-sosi-path" style="padding:5px 10px;font-size:.78rem">Load</button>
           </div>
           <div class="sosi-or-divider">— or upload —</div>
           <div class="sosi-load-row">
             <label style="flex:1;margin:0">
-              <input type="file" id="s-sosi-upload" accept=".sos,.sosi" style="background:var(--input-bg);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:.78rem;padding:4px 6px;outline:none;width:100%;" />
+              <input type="file" id="s-sosi-upload" accept=".sos,.sosi,.xml,.landxml" style="background:var(--input-bg);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:.78rem;padding:4px 6px;outline:none;width:100%;" />
             </label>
             <button class="btn" id="btn-upload-sosi" style="padding:5px 10px;font-size:.78rem">Upload</button>
           </div>
           <!-- Kurve select -->
-          <label>Select line (KURVE)
+          <label>Select line (KURVE / alignment)
             <select id="s-kurve-select" disabled>
-              <option value="">— load a SOSI file first —</option>
+              <option value="">— load a line file first —</option>
             </select>
           </label>
-          <label class="check-row">
+          <!-- LandXML only: files often carry no coordinate system -->
+          <label id="s-line-epsg-row" style="display:none" title="LandXML coordinates have no CRS in the file unless it declares one. NTM zones are EPSG 5105–5130 (zone 10 = 5110), ETRS89 UTM 32/33 = 25832/25833.">Coordinate system (EPSG)
+            <input type="number" id="s-line-epsg" list="epsg-options" min="1000" max="99999" placeholder="e.g. 5110 (NTM 10)" />
+            <datalist id="epsg-options">
+              <option value="25832">ETRS89 / UTM 32</option>
+              <option value="25833">ETRS89 / UTM 33</option>
+              <option value="25835">ETRS89 / UTM 35</option>
+              <option value="5105">NTM 5</option><option value="5106">NTM 6</option>
+              <option value="5107">NTM 7</option><option value="5108">NTM 8</option>
+              <option value="5109">NTM 9</option><option value="5110">NTM 10</option>
+              <option value="5111">NTM 11</option><option value="5112">NTM 12</option>
+              <option value="5113">NTM 13</option><option value="5114">NTM 14</option>
+              <option value="5115">NTM 15</option><option value="5116">NTM 16</option>
+              <option value="5117">NTM 17</option><option value="5118">NTM 18</option>
+              <option value="5119">NTM 19</option><option value="5120">NTM 20</option>
+              <option value="5121">NTM 21</option><option value="5122">NTM 22</option>
+              <option value="5123">NTM 23</option><option value="5124">NTM 24</option>
+              <option value="5125">NTM 25</option><option value="5126">NTM 26</option>
+              <option value="5127">NTM 27</option><option value="5128">NTM 28</option>
+              <option value="5129">NTM 29</option><option value="5130">NTM 30</option>
+            </datalist>
+          </label>
+          <label class="check-row" id="s-reverse-line-row">
             <input type="checkbox" id="s-reverse-line" />
             Reverse line direction
           </label>
@@ -933,6 +962,12 @@
       <button class="btn" id="btn-clear-selection" style="padding:3px 9px;font-size:.73rem">Clear</button>
     </div>
     <div class="panel-scroll">
+      <div class="select-hint" id="select-hint" title="Process Selected handles only the selected images. The same clicks work on map markers.">
+        <b>Click</b> an image to preview it.<br>
+        <kbd>Ctrl</kbd>+click to add or remove it from the selection.<br>
+        <kbd>Shift</kbd>+click to select every image up to it.<br>
+        <kbd>Ctrl</kbd>+<kbd>A</kbd> selects all, <kbd>Esc</kbd> clears. Works on map markers too.
+      </div>
       <div id="folder-summary" class="folder-summary" style="display:none"></div>
       <div id="geo-summary" class="geo-status-summary" style="display:none"></div>
       <div id="image-list">
@@ -1161,6 +1196,7 @@ function gatherFullSettings() {
     sosi_path: document.getElementById('s-sosi-path').value,
     kurve_object_id: kurveSel && kurveSel.value ? parseInt(kurveSel.value) : null,
     reverse_line: document.getElementById('s-reverse-line').checked,
+    line_epsg: parseInt(document.getElementById('s-line-epsg').value) || null,
     gpkg_path: document.getElementById('s-gpkg-path').value,
     gpkg_layer: gpkgLayerSel ? gpkgLayerSel.value : '',
     gpkg_field: gpkgFieldSel ? gpkgFieldSel.value : '',
@@ -1178,10 +1214,13 @@ async function applySettingsToForm(d) {
       if (d.kurve_object_id !== null && d.kurve_object_id !== undefined) {
         document.getElementById('s-kurve-select').value = String(d.kurve_object_id);
         document.getElementById('s-reverse-line').checked = !!d.reverse_line;
+        if (lineFileKind === 'landxml' && d.line_epsg) {
+          document.getElementById('s-line-epsg').value = d.line_epsg;
+        }
         await applyLine();
       }
     } catch (e) {
-      console.error('Failed to re-apply SOSI line from saved settings', e);
+      console.error('Failed to re-apply reference line from saved settings', e);
     }
   }
 
@@ -1982,6 +2021,14 @@ async function quitApp() {
 }
 document.getElementById('btn-quit').addEventListener('click', quitApp);
 
+// ── Version / build info next to Quit ──
+fetch('/api/app-info').then(r => r.ok ? r.json() : null).then(d => {
+  if (!d) return;
+  const built = d.build_date ? `built ${d.build_date}` : 'development version';
+  const el = document.getElementById('app-info');
+  el.innerHTML = `v${_escHtml(d.version)} · ${_escHtml(built)}<br>Created by ${_escHtml(d.author)}`;
+}).catch(() => {});
+
 // ── Quality range display ──
 document.getElementById('s-output-quality').addEventListener('input', e => {
   document.getElementById('quality-val').textContent = e.target.value;
@@ -2147,6 +2194,8 @@ let chainageMap = {};  // filename -> {valid, chainage_m, offset_m, offset_side,
 let lineActive = false;
 let lastLineGeojson = null;     // cached {geojson_line, markers_geojson} for re-rendering
 let activeLineTotalLengthExactM = null;
+let activeLineStationStartM = 0;   // chainage at the line start (LandXML stationing)
+let lineFileKind = 'sosi';         // 'sosi' | 'landxml' — type of the loaded line file
 
 function _toFiniteNumber(v) {
   const n = Number(v);
@@ -2199,7 +2248,7 @@ function updateLastChainageExactInfo() {
   const startM = parseFloat(document.getElementById('s-chainage-start-m').value) || 0;
   const prefixInput = document.getElementById('s-chainage-prefix').value || 'kp';
   const prefix = prefixInput.trim() || 'kp';
-  const exactChainageM = startM + activeLineTotalLengthExactM;
+  const exactChainageM = startM + activeLineStationStartM + activeLineTotalLengthExactM;
   if (!Number.isFinite(exactChainageM)) {
     el.textContent = 'Last chainage (exact): -';
     mapEl.textContent = 'Last chainage: -';
@@ -2593,7 +2642,7 @@ function resetPreviewZoom() {
   });
 })();
 
-// ── SOSI Line / Chainage ──
+// ── Reference line (SOSI / LandXML) / Chainage ──
 
 function _buildMarkerPopup(loc) {
   const ch = chainageMap[loc.filename];
@@ -2635,7 +2684,7 @@ function _populateKurveDropdown(kurves) {
   const sel = document.getElementById('s-kurve-select');
   sel.innerHTML = '';
   if (!kurves || kurves.length === 0) {
-    sel.innerHTML = '<option value="">— no KURVEs found —</option>';
+    sel.innerHTML = '<option value="">— no lines found —</option>';
     sel.disabled = true;
     document.getElementById('btn-apply-line').disabled = true;
     return;
@@ -2644,34 +2693,65 @@ function _populateKurveDropdown(kurves) {
     const opt = document.createElement('option');
     opt.value = k.id;
     const name = k.objtype ? `${k.objtype}` : k.object_type;
-    opt.textContent = `ID ${k.id} — ${name} (${k.coord_count} pts, ~${Math.round(k.length_m)} m)`;
+    opt.textContent = k.label
+      ? `${k.label} (${k.coord_count} pts, ~${Math.round(k.length_m)} m)`
+      : `ID ${k.id} — ${name} (${k.coord_count} pts, ~${Math.round(k.length_m)} m)`;
     sel.appendChild(opt);
   }
   sel.disabled = false;
   document.getElementById('btn-apply-line').disabled = false;
 }
 
+// Centre of the GPS-tagged images; lets the server guess a LandXML file's CRS.
+function _imagesCentre() {
+  const pts = Object.values(imageLocations).filter(l => l && l.lat != null && l.lon != null);
+  if (pts.length === 0) return null;
+  return {
+    near_lat: pts.reduce((a, l) => a + l.lat, 0) / pts.length,
+    near_lon: pts.reduce((a, l) => a + l.lon, 0) / pts.length,
+  };
+}
+
+// Show the EPSG field for LandXML files (they rarely declare a CRS) and
+// hide "reverse" there (stationing comes from the alignment itself).
+function _applyLineFileInfo(d) {
+  lineFileKind = d.kind || 'sosi';
+  const isLandxml = lineFileKind === 'landxml';
+  document.getElementById('s-line-epsg-row').style.display = isLandxml ? '' : 'none';
+  document.getElementById('s-reverse-line-row').style.display = isLandxml ? 'none' : '';
+  if (isLandxml) {
+    document.getElementById('s-reverse-line').checked = false;
+    if (d.epsg) document.getElementById('s-line-epsg').value = d.epsg;
+  }
+  _populateKurveDropdown(d.kurves);
+  const what = isLandxml ? 'alignment(s)' : 'KURVE(s)';
+  let msg = `${d.kurves.length} ${what} found in file`;
+  if (isLandxml) {
+    msg += d.epsg ? ` | EPSG:${d.epsg} (${d.epsg_reason})`
+                  : ` | set EPSG — ${d.epsg_reason || 'no coordinate system in file'}`;
+  }
+  document.getElementById('line-status').textContent = msg;
+}
+
 async function loadSosiFromPath() {
   const path = document.getElementById('s-sosi-path').value.trim();
-  if (!path) { setStatus('Enter a SOSI file path first', 'err'); return; }
-  setStatus('Loading SOSI file…', 'info');
+  if (!path) { setStatus('Enter a SOSI or LandXML file path first', 'err'); return; }
+  setStatus('Loading line file…', 'info');
   try {
     const res = await fetch('/api/load-sosi-line-path', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({path}),
+      body: JSON.stringify({path, ...(_imagesCentre() || {})}),
     });
     if (!res.ok) {
       const err = await res.json();
-      setStatus(err.detail || 'Failed to load SOSI file', 'err');
+      setStatus(err.detail || 'Failed to load line file', 'err');
       return;
     }
     const d = await res.json();
     document.getElementById('s-sosi-path').value = d.source_path;
-    _populateKurveDropdown(d.kurves);
-    document.getElementById('line-status').textContent =
-      `${d.kurves.length} KURVE(s) found in file`;
-    setStatus('SOSI file loaded — select a KURVE and click Apply Line', 'ok');
+    _applyLineFileInfo(d);
+    setStatus('Line file loaded — select a line and click Apply Line', 'ok');
   } catch (e) {
     setStatus('Error: ' + e.message, 'err');
   }
@@ -2680,14 +2760,16 @@ async function loadSosiFromPath() {
 async function uploadSosiFile() {
   const fileInput = document.getElementById('s-sosi-upload');
   if (!fileInput.files || fileInput.files.length === 0) {
-    setStatus('Select a SOSI file to upload first', 'err');
+    setStatus('Select a SOSI or LandXML file to upload first', 'err');
     return;
   }
-  setStatus('Uploading SOSI file…', 'info');
+  setStatus('Uploading line file…', 'info');
   const formData = new FormData();
   formData.append('file', fileInput.files[0]);
   try {
-    const res = await fetch('/api/upload-sosi-line', {method: 'POST', body: formData});
+    const centre = _imagesCentre();
+    const qs = centre ? '?' + new URLSearchParams(centre) : '';
+    const res = await fetch('/api/upload-sosi-line' + qs, {method: 'POST', body: formData});
     if (!res.ok) {
       const err = await res.json();
       setStatus(err.detail || 'Upload failed', 'err');
@@ -2695,11 +2777,9 @@ async function uploadSosiFile() {
     }
     const d = await res.json();
     document.getElementById('s-sosi-path').value = d.source_path;
-    _populateKurveDropdown(d.kurves);
+    _applyLineFileInfo(d);
     saveSettingsToLocalStorage();
-    document.getElementById('line-status').textContent =
-      `${d.kurves.length} KURVE(s) found in uploaded file`;
-    setStatus('SOSI file uploaded — select a KURVE and click Apply Line', 'ok');
+    setStatus('Line file uploaded — select a line and click Apply Line', 'ok');
   } catch (e) {
     setStatus('Error: ' + e.message, 'err');
   }
@@ -2708,8 +2788,14 @@ async function uploadSosiFile() {
 async function applyLine() {
   const sel = document.getElementById('s-kurve-select');
   const objectId = parseInt(sel.value);
-  if (isNaN(objectId)) { setStatus('Select a KURVE first', 'err'); return; }
+  if (isNaN(objectId)) { setStatus('Select a line first', 'err'); return; }
   const reverse = document.getElementById('s-reverse-line').checked;
+  const epsg = lineFileKind === 'landxml'
+    ? (parseInt(document.getElementById('s-line-epsg').value) || null) : null;
+  if (lineFileKind === 'landxml' && !epsg) {
+    setStatus('Set the coordinate system (EPSG) for the LandXML file first', 'err');
+    return;
+  }
   const intervalM = parseFloat(document.getElementById('s-chainage-interval').value) || 25;
   const startM = parseFloat(document.getElementById('s-chainage-start-m').value) || 0;
   setStatus('Building line geometry…', 'info');
@@ -2717,7 +2803,7 @@ async function applyLine() {
     const res = await fetch('/api/select-kurve', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({object_id: objectId, reverse, interval_m: intervalM, start_m: startM}),
+      body: JSON.stringify({object_id: objectId, reverse, epsg, interval_m: intervalM, start_m: startM}),
     });
     if (!res.ok) {
       const err = await res.json();
@@ -2728,10 +2814,14 @@ async function applyLine() {
     lineActive = true;
     activeLineTotalLengthExactM =
       _toFiniteNumber(d.total_length_exact_m) ?? _geojsonLineLengthMeters(d.geojson_line);
+    activeLineStationStartM = _toFiniteNumber(d.station_start_m) ?? 0;
     document.getElementById('btn-clear-line').disabled = false;
     const lenKm = (d.total_length_m / 1000).toFixed(2);
+    const staInfo = activeLineStationStartM
+      ? `  |  Sta ${activeLineStationStartM.toFixed(1)}–${(activeLineStationStartM + d.total_length_exact_m).toFixed(1)}`
+      : '';
     document.getElementById('line-status').textContent =
-      `EPSG:${d.epsg}  |  Length: ${lenKm} km`;
+      `EPSG:${d.epsg}  |  Length: ${lenKm} km${staInfo}`;
     updateLastChainageExactInfo();
     setStatus(`Line applied — ${d.total_length_m.toFixed(0)} m | EPSG:${d.epsg}`, 'ok');
 
@@ -2757,6 +2847,7 @@ async function clearLine() {
   } catch (_) {}
   lineActive = false;
   activeLineTotalLengthExactM = null;
+  activeLineStationStartM = 0;
   chainageMap = {};
   if (map) {
     if (lineLayer) { map.removeLayer(lineLayer); lineLayer = null; }
@@ -2846,6 +2937,9 @@ document.getElementById('s-sosi-path').addEventListener('keydown', e => {
 document.getElementById('btn-upload-sosi').addEventListener('click', uploadSosiFile);
 document.getElementById('btn-apply-line').addEventListener('click', applyLine);
 document.getElementById('btn-clear-line').addEventListener('click', clearLine);
+document.getElementById('s-line-epsg').addEventListener('change', () => {
+  if (lineActive && lineFileKind === 'landxml') applyLine();
+});
 
 // Re-apply line with new interval/start when these inputs change
 document.getElementById('s-chainage-interval').addEventListener('change', () => {

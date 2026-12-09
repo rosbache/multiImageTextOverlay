@@ -35,7 +35,9 @@ if (-not $iscc) {
     exit 0
 }
 
-$version = (Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+# Single source of truth for the version: __version__ in the package
+$version = (Select-String -Path src\image_metadata_overlay\__init__.py -Pattern '^__version__\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+if (-not $version) { throw "Could not read __version__ from src\image_metadata_overlay\__init__.py" }
 & $iscc /Q "/DAppVersion=$version" installer.iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup build failed." }
 Write-Host "Installer complete: $PSScriptRoot\dist\ImageMetadataOverlay-Setup-$version.exe"
