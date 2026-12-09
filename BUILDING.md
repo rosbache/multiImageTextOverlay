@@ -37,7 +37,7 @@ dist\ImageMetadataOverlay-Setup-<version>.exe    installer for users
 dist\ImageMetadataOverlay\                       the app folder it installs
 ```
 
-`<version>` comes from `version` in `pyproject.toml`. The app folder looks like:
+`<version>` comes from `__version__` in `src/image_metadata_overlay/__init__.py`. The app folder looks like:
 
 ```text
 dist\ImageMetadataOverlay\
@@ -67,7 +67,7 @@ alone fails with "Failed to load Python DLL", because the Python runtime, DLLs,
 templates, fonts, PROJ files and SOSI lookup data sit in `_internal` next to
 it.
 
-To release a new version, raise `version` in `pyproject.toml` before building.
+To release a new version, raise `__version__` in `src/image_metadata_overlay/__init__.py` before building. It is the only place the version is set: `pyproject.toml`, the installer name and the app header all read it from there.
 Never change `AppId` in `installer.iss`: setup uses it to find the earlier
 install to upgrade.
 

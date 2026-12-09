@@ -41,6 +41,10 @@ idna==3.21
     # via anyio
 jinja2==3.1.6
     # via image-metadata-overlay
+markdown==3.10.3 ; python_full_version < '3.11'
+    # via image-metadata-overlay
+markdown==3.11.4 ; python_full_version >= '3.11'
+    # via image-metadata-overlay
 markupsafe==3.0.4
     # via jinja2
 numpy==2.2.6 ; python_full_version < '3.11'

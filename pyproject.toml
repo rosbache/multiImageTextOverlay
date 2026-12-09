@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "image-metadata-overlay"
-version = "1.0.0"
+dynamic = ["version"]   # from __version__ in src/image_metadata_overlay/__init__.py
 description = "Batch-add GPS/EXIF metadata overlays to images, with SOSI chainage and GeoPackage polygon support"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -21,6 +21,7 @@ dependencies = [
     "geopandas>=1.0.0",
     "pyogrio>=0.9.0",
     "shapely>=2.0",
+    "markdown>=3.5",
 ]
 
 # Installed by `uv sync` by default (tests + exe build)
@@ -36,6 +37,9 @@ image-overlay-web = "image_metadata_overlay.web.app:run"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
+
+[tool.setuptools.dynamic]
+version = {attr = "image_metadata_overlay.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["src"]

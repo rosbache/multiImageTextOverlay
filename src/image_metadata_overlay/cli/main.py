@@ -179,6 +179,24 @@ Examples:
         help='SOSI object ID of the KURVE/LINJE to use (default: first found)'
     )
     parser.add_argument(
+        '--landxml-file',
+        type=str,
+        metavar='FILE',
+        help='LandXML file (.xml) with alignments; chainage follows the alignment stations'
+    )
+    parser.add_argument(
+        '--alignment',
+        type=str,
+        metavar='NAME',
+        help='LandXML alignment name or index to use (default: first found)'
+    )
+    parser.add_argument(
+        '--line-epsg',
+        type=int,
+        metavar='EPSG',
+        help='EPSG code of the LandXML coordinates when the file has none (e.g. 5110 for NTM 10)'
+    )
+    parser.add_argument(
         '--reverse-line',
         action='store_true',
         help='Reverse the reference line direction for chainage'
@@ -322,7 +340,7 @@ def build_config(args) -> OverlayConfig:
         cfg = cfg.with_overrides(project_info=args.project_info)
 
     # Chainage: --sosi-file enables display
-    if args.sosi_file:
+    if args.sosi_file or args.landxml_file:
         cfg = cfg.with_overrides(show_chainage=True)
     if args.chainage_prefix:
         cfg = cfg.with_overrides(chainage_prefix=args.chainage_prefix)
@@ -505,6 +523,38 @@ def main():
             raise
         except Exception as e:
             logging.error(f"Failed to load SOSI line from {args.sosi_file}: {e}")
+            sys.exit(1)
+
+    if args.landxml_file:
+        if args.sosi_file:
+            logging.error("Use either --sosi-file or --landxml-file, not both")
+            sys.exit(1)
+        try:
+            from image_metadata_overlay.geo import landxml
+            aligns = landxml.list_alignments(args.landxml_file)
+            if not aligns:
+                logging.error(f"No alignments found in {args.landxml_file}")
+                sys.exit(1)
+            chosen = aligns[0]
+            if args.alignment is not None:
+                by_key = [a for a in aligns
+                          if a["objtype"] == args.alignment or str(a["id"]) == args.alignment]
+                if not by_key:
+                    names = ", ".join(f"{a['id']}: {a['objtype']}" for a in aligns)
+                    logging.error(f"Alignment {args.alignment!r} not found. Available: {names}")
+                    sys.exit(1)
+                chosen = by_key[0]
+            line = landxml.load_alignment(args.landxml_file, chosen["id"], epsg=args.line_epsg)
+            ctx.active_line = {"line": line}
+            logging.info(
+                f"Loaded alignment {line.name!r} (sta {line.station_start:.1f}-"
+                f"{line.station_start + line.total_length:.1f}, EPSG:{line.epsg}) "
+                f"from {args.landxml_file}"
+            )
+        except SystemExit:
+            raise
+        except Exception as e:
+            logging.error(f"Failed to load LandXML alignment from {args.landxml_file}: {e}")
             sys.exit(1)
 
     if args.gpkg_file:

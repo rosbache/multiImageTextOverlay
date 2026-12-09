@@ -16,9 +16,11 @@ ONEFILE = False          # Folder build: starts fast (True = single .exe, unpack
 USE_UPX = False
 APP_NAME = "ImageMetadataOverlay"
 
+import datetime
+import json
 import sys
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_data_files, collect_all
+from PyInstaller.utils.hooks import collect_data_files, collect_all, collect_submodules
 
 block_cipher = None
 
@@ -30,6 +32,19 @@ added_datas = [
     # image_metadata_overlay/assets to match paths.assets_dir() when frozen.
     ("src/image_metadata_overlay/assets", "image_metadata_overlay/assets"),
 ]
+
+# Build date shown in the UI header (read by image_metadata_overlay.appinfo)
+_build_info = Path("build") / "build_info.json"
+_build_info.parent.mkdir(parents=True, exist_ok=True)
+_build_info.write_text(
+    json.dumps({"build_date": datetime.date.today().isoformat()}), encoding="utf-8"
+)
+added_datas.append((str(_build_info), "image_metadata_overlay"))
+
+# User guide: README and its screenshots, served at /help
+added_datas.append(("README.md", "."))
+if Path("docs/images").is_dir():
+    added_datas.append(("docs/images", "docs/images"))
 
 # pyproj ships PROJ data files that must travel with the binary
 added_datas += collect_data_files("pyproj")
@@ -89,7 +104,12 @@ hidden_imports = [
     "image_metadata_overlay.geo.chainage",
     "image_metadata_overlay.geo.sosi",
     "image_metadata_overlay.geo.polygons",
+    "image_metadata_overlay.geo.landxml",
+    "image_metadata_overlay.appinfo",
+    "image_metadata_overlay.web.routes.user_guide",
 ]
+# markdown loads its extensions (tables, toc, ...) by name at runtime
+hidden_imports += collect_submodules("markdown")
 
 # GeoPackage support imports native extensions lazily. Collect the complete
 # package contents so GDAL, GEOS, and all compiled helpers are available.

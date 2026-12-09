@@ -1,7 +1,7 @@
 """Chainage (stationing) calculation along a reference line for image overlays.
 
-Supports loading a SOSI KURVE as a reference polyline, computing arc-length
-chainage for GPS-tagged images, determining L/R offset from the centreline,
+Supports loading a SOSI KURVE (or a LandXML alignment, see geo.landxml) as
+a reference polyline, computing arc-length chainage for GPS-tagged images, determining L/R offset from the centreline,
 and generating GeoJSON for Leaflet map display.
 
 The geometry is handled entirely in the projected UTM coordinate system
@@ -47,15 +47,22 @@ def koordsys_to_epsg(koordsys: int) -> int:
 
 @dataclass
 class LineGeometry:
-    """A reference polyline loaded from a SOSI file, ready for chainage work."""
+    """A reference polyline (SOSI KURVE or LandXML alignment) for chainage work.
 
-    coords_utm: List[Tuple[float, float]]   # (easting, northing) pairs in UTM
-    cumulative_dist: List[float]            # arc-length at each vertex; starts at 0
-    total_length: float                     # total arc length in metres
+    Chainage at a vertex is ``station_start + cumulative_dist[i]``.  For SOSI
+    lines ``station_start`` is 0 and ``cumulative_dist`` is the arc length; for
+    LandXML alignments they follow the alignment's own stationing.
+    """
+
+    coords_utm: List[Tuple[float, float]]   # (easting, northing) pairs in projected CRS
+    cumulative_dist: List[float]            # measure at each vertex; starts at 0
+    total_length: float                     # measure at the last vertex (metres)
     epsg: int                               # EPSG code for coords_utm
     object_id: int
     object_type: str
     reversed: bool = False
+    name: str = ""
+    station_start: float = 0.0              # chainage at the first vertex
 
 
 @dataclass
@@ -215,7 +222,9 @@ def get_line_geojson(line: LineGeometry) -> dict:
         "type": "Feature",
         "properties": {
             "object_id": line.object_id,
+            "name": line.name,
             "total_length_m": round(line.total_length, 1),
+            "station_start_m": round(line.station_start, 3),
             "epsg": line.epsg,
         },
         "geometry": {
@@ -233,21 +242,25 @@ def get_chainage_markers_geojson(
 ) -> dict:
     """Return a GeoJSON FeatureCollection of chainage tick points.
 
-    A point is placed every *interval_m* metres starting at 0.  Each
-    feature carries ``chainage_m`` (raw distance from line start) and
-    ``label`` (formatted with *start_m* offset applied) properties.
+    A point is placed at every station that is a multiple of *interval_m*
+    (from 0 on a SOSI line).  Each feature carries ``chainage_m`` (station,
+    without *start_m*) and ``label`` (formatted with *start_m* applied).
     """
     t = _transformer_to_wgs84(line.epsg)
     features = []
-    d = 0.0
+    if interval_m <= 0:
+        interval_m = 25.0
+    s0 = line.station_start
+    # First tick: the first multiple of interval_m at or after the line start
+    d = math.ceil((s0 - 1e-6) / interval_m) * interval_m - s0
     while d <= line.total_length + 1e-6:
         e, n = _interpolate_utm(line, d)
         lon, lat = t.transform(e, n)
-        label = _format_chainage(d + start_m, prefix)
+        label = _format_chainage(s0 + d + start_m, prefix)
         features.append({
             "type": "Feature",
             "properties": {
-                "chainage_m": round(d, 1),
+                "chainage_m": round(s0 + d, 1),
                 "label": label,
             },
             "geometry": {
@@ -337,8 +350,9 @@ def calculate_chainage(
 
         if dist < best_dist:
             best_dist = dist
-            seg_len = math.sqrt(seg_len_sq)
-            best_chainage_m = cum[i] + t_clamped * seg_len
+            # Interpolate the vertex measures (equals arc length for SOSI
+            # lines; follows the stationing across gaps in LandXML ones)
+            best_chainage_m = cum[i] + t_clamped * (cum[i + 1] - cum[i])
             # Cross product: de*wn - dn*we > 0 → Q is to the left of P1→P2
             best_offset_side = "L" if (de * wn - dn * we) > 0 else "R"
             best_seg_idx = i
@@ -349,6 +363,8 @@ def calculate_chainage(
         return ChainageResult(valid=False, formatted="N/A")
     if best_seg_idx == n_seg - 1 and best_t_unclamped > 1:
         return ChainageResult(valid=False, formatted="N/A")
+
+    best_chainage_m += line.station_start
 
     # Snap to precision
     if precision > 0:
