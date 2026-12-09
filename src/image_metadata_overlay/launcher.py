@@ -7,6 +7,7 @@ It starts the uvicorn/FastAPI server and opens a browser tab automatically.
 
 import sys
 import os
+import socket
 import threading
 import webbrowser
 import time
@@ -38,9 +39,15 @@ HOST = "127.0.0.1"
 PORT = 8000
 
 
-def _open_browser():
-    """Wait briefly for the server to start, then open the default browser."""
-    time.sleep(1.5)
+def _open_browser(timeout: float = 60.0):
+    """Open the default browser as soon as the server accepts connections."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection((HOST, PORT), timeout=0.5):
+                break
+        except OSError:
+            time.sleep(0.1)
     webbrowser.open(f"http://{HOST}:{PORT}")
 
 

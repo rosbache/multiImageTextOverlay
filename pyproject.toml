@@ -20,6 +20,14 @@ dependencies = [
     "jinja2>=3.1.0",
     "geopandas>=1.0.0",
     "pyogrio>=0.9.0",
+    "shapely>=2.0",
+]
+
+# Installed by `uv sync` by default (tests + exe build)
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pyinstaller>=6.20,<7",
 ]
 
 [project.scripts]

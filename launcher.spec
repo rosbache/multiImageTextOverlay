@@ -5,13 +5,15 @@
 # Build command (run from repo root with venv active):
 #   pyinstaller launcher.spec
 #
-# Output: dist\ImageMetadataOverlay\ImageMetadataOverlay.exe  (onedir)
+# Output: dist\ImageMetadataOverlay\ImageMetadataOverlay.exe  (onedir, default)
 #         dist\ImageMetadataOverlay.exe                        (onefile, slower start)
 #
-# Switch between the two by toggling the ONEFILE flag below.
+# Switch between the two by toggling the ONEFILE flag below. UPX is off: it
+# makes every DLL decompress at load time and draws antivirus attention.
 # -----------------------------------------------------------------------
 
-ONEFILE = True           # Single .exe for end users (False = faster-starting folder build)
+ONEFILE = False          # Folder build: starts fast (True = single .exe, unpacks ~180 MB to %TEMP% on every start)
+USE_UPX = False
 APP_NAME = "ImageMetadataOverlay"
 
 import sys
@@ -141,7 +143,7 @@ if ONEFILE:
         debug=False,
         bootloader_ignore_signals=False,
         strip=False,
-        upx=True,
+        upx=USE_UPX,
         upx_exclude=[],
         runtime_tmpdir=None,
         console=False,       # No black console window for end-users
@@ -157,7 +159,7 @@ else:
         debug=False,
         bootloader_ignore_signals=False,
         strip=False,
-        upx=True,
+        upx=USE_UPX,
         upx_exclude=[],
         console=False,
         icon=None,
@@ -168,7 +170,7 @@ else:
         a.zipfiles,
         a.datas,
         strip=False,
-        upx=True,
+        upx=USE_UPX,
         upx_exclude=[],
         name=APP_NAME,
     )

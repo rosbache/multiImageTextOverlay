@@ -91,22 +91,38 @@ multiImageTextOverlay/
 
 1. **Clone or download this project**
 
-2. **Install the package (editable, with console scripts):**
-   ```bash
-   pip install -e .
+2. **Install [uv](https://docs.astral.sh/uv/)** (once per PC):
+   ```powershell
+   winget install astral-sh.uv
    ```
-   This installs the `image-overlay` (CLI) and `image-overlay-web` (web server) commands.
 
-3. **Start the web UI:**
+3. **Create the environment** from the project folder:
    ```bash
-   image-overlay-web
+   uv sync
    ```
-   or equivalently `uvicorn image_metadata_overlay.web.app:app --host 127.0.0.1 --port 8000`.
+   This creates `.venv` with Python 3.14 (from `.python-version`) and the exact
+   package versions in `uv.lock`, including the dev tools (pytest, PyInstaller).
+   It also installs the `image-overlay` (CLI) and `image-overlay-web` (web server) commands;
+   run them with `uv run`, e.g. `uv run image-overlay --help`.
+
+4. **Start the web UI:**
+   ```bash
+   uv run image-overlay-web
+   ```
    Then open **http://localhost:8000** in your browser.
 
-   On Windows you can also double-click **`start_web.bat`** â€” it activates the virtual environment and starts the server automatically.
+   On Windows you can also double-click **`start_web.bat`**, which does the same.
 
-   > To stop the server press **Ctrl + C** in the terminal.
+   > To stop the server press **Ctrl + C** in the terminal, or **Quit** in the page.
+
+**Managing dependencies:** `pyproject.toml` lists them and `uv.lock` pins the exact
+versions. Add or change one with `uv add <package>` (or edit `pyproject.toml` and run
+`uv lock`), then commit both files. Run the tests with `uv run pytest`.
+`requirements.txt` is generated from the lock file for pip users; regenerate it after
+a dependency change with:
+```bash
+uv export --locked --no-dev --no-hashes --no-emit-project --format requirements-txt -o requirements.txt
+```
 
 The bundled TrueType font (`assets/fonts/arial.ttf`) and SOSI lookup data are resolved automatically from the package â€” no path configuration needed.
 
@@ -116,9 +132,8 @@ The bundled TrueType font (`assets/fonts/arial.ttf`) and SOSI lookup data are re
 
 Start the local web server:
 ```bash
-image-overlay-web
+uv run image-overlay-web
 ```
-(or `uvicorn image_metadata_overlay.web.app:app --host 127.0.0.1 --port 8000`)
 Or on Windows, double-click `start_web.bat`.
 
 Then open **http://localhost:8000** in your browser.

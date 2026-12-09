@@ -1,17 +1,19 @@
 @echo off
 cd /d "%~dp0"
 
-REM Activate virtual environment if it exists
-if exist ".venv\Scripts\activate.bat" (
-    call .venv\Scripts\activate.bat
+where uv >nul 2>nul
+if errorlevel 1 (
+    echo uv not found. Install it with: winget install astral-sh.uv
+    pause
+    exit /b 1
 )
 
 echo Starting Image Metadata Overlay web UI...
 echo Open http://localhost:8000 in your browser
-echo Press Ctrl+C to stop the server
+echo Press Ctrl+C or the Quit button in the page to stop the server
 echo.
 
-python -m pip install -e . --quiet
-uvicorn image_metadata_overlay.web.app:app --host 127.0.0.1 --port 8000
+REM uv run installs/updates the environment from uv.lock before starting
+uv run uvicorn image_metadata_overlay.web.app:app --host 127.0.0.1 --port 8000
 
 pause
