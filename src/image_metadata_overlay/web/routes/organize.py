@@ -21,7 +21,9 @@ def _build_plan(req: OrganizeRequest, state) -> tuple[organize.Plan, Path, Path]
     source = Path(req.source_folder)
     if not source.is_dir():
         raise HTTPException(status_code=400, detail=f"Directory not found: {req.source_folder}")
-    dest_root = Path(req.dest_folder.strip()) if req.dest_folder.strip() else source
+    # A relative destination is inside the image folder, not the server's working
+    # directory (joining keeps an absolute destination as it is)
+    dest_root = source / req.dest_folder.strip()
 
     jpg_files = sorted(precompute.get_jpg_files(str(source)))
     if req.filenames:

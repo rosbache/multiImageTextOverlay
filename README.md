@@ -166,7 +166,7 @@ The web interface has three panels and two main views:
 The selection is what *Process Selected* processes. These hints are also shown at the top of the image list.
 
 **Processing:**  
-Click *Process All* to batch-process every loaded image, or *Process Selected* to process only the currently selected subset. A progress bar and live status message update as each file completes. Output is written to the *Output folder* field (defaults to `<input folder>/processed` if left blank).
+Click *Process All* to batch-process every loaded image, or *Process Selected* to process only the currently selected subset. A progress bar and live status message update as each file completes. Output is written to the *Output folder* field (defaults to `<input folder>/processed` if left blank). A plain name such as `report` makes that folder inside the input folder; a full path is used as it is.
 
 **Correcting GPS Locations:**
 
@@ -328,7 +328,7 @@ folder with many images, before or after processing.
 | Group by | *Polygon area*: one folder per value of the field chosen under **Polygon layer** (apply a layer first). *Chainage interval*: one folder per interval along the line applied under **Line / Chainage**. |
 | Chainage interval (m) | Width of each chainage folder. With 100 the folders are `kp 0+000 - 0+100`, `kp 0+100 - 0+200`, … An image exactly at 0+100 goes into `kp 0+100 - 0+200`. The prefix and the chainage start offset come from **Line / Chainage**. |
 | Action | *Move* takes the images out of the loaded folder; *Copy* leaves them where they are. |
-| Destination folder | Where the subfolders are made. Leave it blank to make them inside the loaded image folder. |
+| Destination folder | Where the subfolders are made. Leave it blank to make them inside the loaded image folder. A plain name such as `sorted` makes that folder inside the loaded image folder; a full path such as `C:\Photos\sorted` is used as it is. |
 | Preview groups | Lists the folders and how many images go into each. Nothing is moved. |
 | Organize | Shows the folders again for you to confirm, then moves or copies the images. |
 

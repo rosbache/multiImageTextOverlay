@@ -128,5 +128,5 @@ class OrganizeRequest(BaseModel):
     prefix: str = "kp"
     start_m: float = 0.0
     operation: Literal["move", "copy"] = "move"
-    dest_folder: str = ""          # empty = subfolders inside source_folder
+    dest_folder: str = ""          # relative to source_folder; empty = source_folder itself
     filenames: list[str] = []      # empty = all images in the folder

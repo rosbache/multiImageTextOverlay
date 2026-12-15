@@ -113,7 +113,9 @@ def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks,
         if not jpg_files:
             raise HTTPException(status_code=400, detail="None of the specified files were found")
 
-    output_dir = Path(req.output_dir) if req.output_dir else source_folder / "processed"
+    # A relative output folder is inside the image folder, not the server's working
+    # directory (joining keeps an absolute path as it is)
+    output_dir = source_folder / (req.output_dir.strip() or "processed")
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
     except OSError as e:

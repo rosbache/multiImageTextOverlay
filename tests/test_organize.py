@@ -206,3 +206,29 @@ def test_organize_endpoints(tmp_path, line):
     with pytest.raises(HTTPException) as exc:
         routes.organize_preview(req.model_copy(update={"mode": "polygon"}), request)
     assert exc.value.status_code == 400
+
+
+@pytest.mark.parametrize("dest", ["", "sorted", "absolute"])
+def test_destination_is_relative_to_image_folder(tmp_path, monkeypatch, line, dest):
+    from types import SimpleNamespace
+
+    from image_metadata_overlay.web.models import OrganizeRequest
+    from image_metadata_overlay.web.routes import organize as routes
+    from image_metadata_overlay.web.state import AppState
+
+    images, cwd = tmp_path / "images", tmp_path / "cwd"
+    images.mkdir()
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)   # where the server happens to be started from
+    _make_files(images, ["a.jpg"])
+    expected = {"": images, "sorted": images / "sorted", "absolute": tmp_path / "abs"}[dest]
+    st = AppState()
+    st.active_line = {"line": line}
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(app_state=st)))
+    req = OrganizeRequest(source_folder=str(images), mode="chainage",
+                          dest_folder=str(expected) if dest == "absolute" else dest)
+
+    d = routes.organize_images(req, request)
+    assert Path(d["dest_root"]) == expected
+    assert (expected / organize.UNSORTED_FOLDER / "a.jpg").exists()
+    assert not list(cwd.iterdir())

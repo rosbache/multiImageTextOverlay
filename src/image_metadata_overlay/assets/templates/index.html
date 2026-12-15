@@ -907,7 +907,7 @@
               <option value="copy">Copy images into subfolders</option>
             </select>
           </label>
-          <label title="Where the subfolders are made. Leave blank to make them inside the loaded image folder.">Destination folder
+          <label title="Where the subfolders are made. Leave blank to make them inside the loaded image folder. A plain name makes that folder inside the image folder; a full path is used as it is.">Destination folder
             <input type="text" id="org-dest" placeholder="Blank = inside the image folder" />
           </label>
           <div style="display:flex;gap:5px">
@@ -1032,7 +1032,7 @@
 
   <!-- Output dir -->
   <span class="output-label">→ Output:</span>
-  <input type="text" id="output-path-input" placeholder="Output folder (leave blank for input/processed)" style="width:220px" />
+  <input type="text" id="output-path-input" placeholder="Output folder (leave blank for input/processed)" title="Leave blank for a folder named processed inside the image folder. A plain name makes that folder inside the image folder; a full path is used as it is." style="width:220px" />
 
   <!-- Process selected / all -->
   <button class="btn btn-amber" id="btn-process-selected" disabled>Process Selected</button>
