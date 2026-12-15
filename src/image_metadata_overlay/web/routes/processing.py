@@ -26,7 +26,7 @@ def _state(request: Request):
     return request.app.state.app_state
 
 
-def _run_batch_job(job_id: str, jpg_files: list[Path], output_dir: Path,
+def _run_batch_job(job_id: str, jpg_files: list[Path], source_folder: Path, output_dir: Path,
                    cfg: OverlayConfig, collision_mode: str, max_workers: int,
                    address_map: dict, chainage_map: dict, state,
                    edited_map: dict = None, polygon_map: dict = None):
@@ -38,15 +38,15 @@ def _run_batch_job(job_id: str, jpg_files: list[Path], output_dir: Path,
     state.jobs[job_id]["total"] = len(jpg_files)
     results = []
     try:
-        results = _run_batch(jpg_files, output_dir, cfg, collision_mode, max_workers,
-                             address_map, chainage_map, state.jobs[job_id],
+        results = _run_batch(jpg_files, source_folder, output_dir, cfg, collision_mode,
+                             max_workers, address_map, chainage_map, state.jobs[job_id],
                              edited_map, polygon_map)
     except Exception as e:
         # Never leave the job stuck in "running": the SSE stream would never end
         logger.exception(f"Batch job {job_id} failed")
         results = [
-            {"file": f.name, "success": False, "message": f"batch failed: {e}",
-             "output_file": None}
+            {"file": precompute.image_id(f, source_folder), "success": False,
+             "message": f"batch failed: {e}", "output_file": None}
             for f in jpg_files
         ]
     finally:
@@ -60,35 +60,42 @@ def _run_batch_job(job_id: str, jpg_files: list[Path], output_dir: Path,
             state.last_export_context["status"] = "done"
 
 
-def _run_batch(jpg_files, output_dir, cfg, collision_mode, max_workers,
+def _run_batch(jpg_files, source_folder, output_dir, cfg, collision_mode, max_workers,
                address_map, chainage_map, job, edited_map, polygon_map) -> list:
-    """Run the worker pool, updating *job* progress as each image finishes."""
+    """Run the worker pool, updating *job* progress as each image finishes.
+
+    Images from subfolders go into the same subfolders of *output_dir*, so equal
+    file names in different folders cannot overwrite each other.
+    """
     _edited_map = edited_map or {}
     _polygon_map = polygon_map or {}
-    process_args = [
-        (
-            jpg, output_dir, collision_mode, cfg,
-            address_map.get(jpg.name), chainage_map.get(jpg.name),
-            _edited_map.get(jpg.name, False),
-            _polygon_map.get(jpg.name),
-        )
-        for jpg in jpg_files
-    ]
+    tasks = {}   # image id -> (subfolder, worker arguments)
+    for jpg in jpg_files:
+        name = precompute.image_id(jpg, source_folder)
+        sub = jpg.parent.relative_to(source_folder)
+        (output_dir / sub).mkdir(parents=True, exist_ok=True)
+        tasks[name] = (sub, (
+            jpg, output_dir / sub, collision_mode, cfg,
+            address_map.get(name), chainage_map.get(name),
+            _edited_map.get(name, False),
+            _polygon_map.get(name),
+        ))
 
     results = []
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
-        future_map = {executor.submit(process_single_image, arg): arg[0].name
-                      for arg in process_args}
-        for future in future_map:
-            name = future_map[future]
+        future_map = {executor.submit(process_single_image, arg): (name, sub)
+                      for name, (sub, arg) in tasks.items()}
+        for future, (name, sub) in future_map.items():
             try:
-                success, fname, msg, out_name = future.result()
+                success, _fname, msg, out_name = future.result()
             except Exception as e:
-                success, fname, msg, out_name = False, name, str(e), None
-            results.append({"file": fname, "success": success, "message": msg,
+                success, msg, out_name = False, str(e), None
+            if out_name:
+                out_name = (sub / out_name).as_posix()
+            results.append({"file": name, "success": success, "message": msg,
                             "output_file": out_name})
             job["processed"] += 1
-            job["current_file"] = fname
+            job["current_file"] = name
     return results
 
 
@@ -103,17 +110,14 @@ def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks,
     if not source_folder.exists():
         raise HTTPException(status_code=400, detail="Source folder does not exist")
 
-    jpg_files = precompute.get_jpg_files(str(source_folder))
+    jpg_files = precompute.select_images(source_folder, req.filenames, state)
     if not jpg_files:
-        raise HTTPException(status_code=400, detail="No JPG images found in source folder")
+        raise HTTPException(status_code=400, detail=(
+            "None of the specified files were found" if req.filenames
+            else "No JPG images found in source folder"))
+    ids = [precompute.image_id(f, source_folder) for f in jpg_files]
 
-    if req.filenames:
-        name_set = set(req.filenames)
-        jpg_files = [f for f in jpg_files if f.name in name_set]
-        if not jpg_files:
-            raise HTTPException(status_code=400, detail="None of the specified files were found")
-
-    output_dir = Path(req.output_dir) if req.output_dir else source_folder / "processed"
+    output_dir = precompute.output_folder(source_folder, req.output_dir)
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
     except OSError as e:
@@ -124,19 +128,19 @@ def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks,
     state.address_radius_m = req.settings.address_radius_m
 
     # Snapshot which files had location edits before overrides are cleared
-    edited_map: dict[str, bool] = {f.name: f.name in state.location_overrides for f in jpg_files}
+    edited_map: dict[str, bool] = {i: i in state.location_overrides for i in ids}
 
     # Write staged location overrides to source EXIF before processing
     if state.location_overrides:
         from image_metadata_overlay.core.exif import write_gps_to_exif
 
         override_results = []
-        for jpg_file in jpg_files:
-            if jpg_file.name in state.location_overrides:
-                override = state.location_overrides[jpg_file.name]
+        for name, jpg_file in zip(ids, jpg_files):
+            if name in state.location_overrides:
+                override = state.location_overrides[name]
                 success = write_gps_to_exif(str(jpg_file), override['lat'], override['lon'])
                 override_results.append({
-                    "file": jpg_file.name,
+                    "file": name,
                     "success": success,
                     "lat": override['lat'],
                     "lon": override['lon']
@@ -148,7 +152,7 @@ def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks,
                         precompute.resolve_address(state, override['lat'], override['lon'],
                                                    req.settings.geocoder_timeout)
                     except Exception as e:
-                        logger.warning(f"Geocoding failed for override {jpg_file.name}: {e}")
+                        logger.warning(f"Geocoding failed for override {name}: {e}")
 
         if override_results:
             logger.info(f"Applied {len(override_results)} location overrides to source EXIF")
@@ -158,7 +162,8 @@ def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks,
 
     # Build address map: use cache where available, geocode synchronously for misses
     address_map = precompute.build_address_map(
-        jpg_files, req.settings.show_address, req.settings.geocoder_timeout, state
+        jpg_files, req.settings.show_address, req.settings.geocoder_timeout, state,
+        source_folder,
     )
 
     job_id = uuid.uuid4().hex
@@ -170,8 +175,8 @@ def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks,
         "results": [],
     }
 
-    chainage_map = precompute.build_chainage_map(jpg_files, cfg, state)
-    polygon_map = precompute.build_polygon_value_map(jpg_files, state)
+    chainage_map = precompute.build_chainage_map(jpg_files, cfg, state, source_folder)
+    polygon_map = precompute.build_polygon_value_map(jpg_files, state, source_folder)
 
     # Snapshot all state needed for the HTML report export. The export is decoupled
     # from live state, so clearing the line/layer afterwards does not affect it.
@@ -181,7 +186,7 @@ def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks,
         "source_folder": str(source_folder),
         "output_dir": str(output_dir),
         "settings": cfg.to_dict(),
-        "filenames": [f.name for f in jpg_files],
+        "filenames": ids,
         "address_map": dict(address_map),
         "chainage_map": dict(chainage_map),
         "polygon_map": dict(polygon_map),
@@ -194,7 +199,7 @@ def start_processing(req: ProcessRequest, background_tasks: BackgroundTasks,
 
     background_tasks.add_task(
         _run_batch_job,
-        job_id, jpg_files, output_dir,
+        job_id, jpg_files, source_folder, output_dir,
         cfg, req.settings.file_collision_mode,
         req.settings.max_workers, address_map, chainage_map, state, edited_map,
         polygon_map,
@@ -245,17 +250,13 @@ async def start_geocode(req: GeocodeRequest, background_tasks: BackgroundTasks,
     folder = Path(req.source_folder)
     if not folder.is_dir():
         raise HTTPException(status_code=400, detail=f"Directory not found: {req.source_folder}")
-    jpg_files = precompute.get_jpg_files(str(folder))
-    if req.filenames:
-        names = set(req.filenames)
-        jpg_files = [f for f in jpg_files if f.name in names]
-    jpg_files.sort()
+    jpg_files = precompute.select_images(folder, req.filenames, state)
 
     state.address_radius_m = req.radius_m
     generation = precompute.start_geocode_run(state, len(jpg_files))
     if jpg_files:
         background_tasks.add_task(
-            precompute.geocode_images, jpg_files, req.timeout, state, generation
+            precompute.geocode_images, jpg_files, req.timeout, state, generation, folder
         )
     return {"total": len(jpg_files)}
 

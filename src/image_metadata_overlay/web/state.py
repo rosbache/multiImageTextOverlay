@@ -23,6 +23,8 @@ class AppState:
         self.address_radius_m: float = 10.0
         # Staged location edits: filename -> {"lat", "lon", "edited"}
         self.location_overrides: dict[str, dict] = {}
+        # Folders to read images from, per loaded folder (see precompute.set_scan_folders)
+        self.scan_folders: dict[str, list[str]] = {}
         # Live background-geocoding progress; bumping "generation" cancels a run
         self.geocode_progress: dict = {"running": False, "done": 0, "total": 0,
                                        "looked_up": 0, "generation": 0}

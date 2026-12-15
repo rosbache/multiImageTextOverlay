@@ -57,15 +57,12 @@ def export_html_from_folder(req: FolderExportRequest, request: Request):
     if not source_folder.exists():
         raise HTTPException(status_code=400, detail="Source folder does not exist")
 
-    jpg_files = precompute.get_jpg_files(str(source_folder))
+    jpg_files = precompute.select_images(source_folder, req.filenames, state)
     if not jpg_files:
-        raise HTTPException(status_code=400, detail="No JPG images found in source folder")
-
-    if req.filenames:
-        name_set = set(req.filenames)
-        jpg_files = [f for f in jpg_files if f.name in name_set]
-        if not jpg_files:
-            raise HTTPException(status_code=400, detail="None of the specified files were found")
+        raise HTTPException(status_code=400, detail=(
+            "None of the specified files were found" if req.filenames
+            else "No JPG images found in source folder"))
+    ids = [precompute.image_id(f, source_folder) for f in jpg_files]
 
     from image_metadata_overlay.web.processing_helpers import settings_to_config
     cfg = settings_to_config(req.settings)
@@ -77,24 +74,24 @@ def export_html_from_folder(req: FolderExportRequest, request: Request):
         "source_folder": str(source_folder),
         "output_dir": str(source_folder),  # images are bundled as-is
         "settings": cfg.to_dict(),
-        "filenames": [f.name for f in jpg_files],
+        "filenames": ids,
         "address_map": precompute.build_address_map(
-            jpg_files, req.settings.show_address, req.settings.geocoder_timeout, state
+            jpg_files, req.settings.show_address, req.settings.geocoder_timeout, state,
+            source_folder,
         ),
-        "chainage_map": precompute.build_chainage_map(jpg_files, cfg, state),
-        "polygon_map": precompute.build_polygon_value_map(jpg_files, state),
-        "edited_map": {f.name: f.name in state.location_overrides for f in jpg_files},
+        "chainage_map": precompute.build_chainage_map(jpg_files, cfg, state, source_folder),
+        "polygon_map": precompute.build_polygon_value_map(jpg_files, state, source_folder),
+        "edited_map": {i: i in state.location_overrides for i in ids},
         "location_map": {
-            f.name: (state.location_overrides[f.name]["lat"],
-                     state.location_overrides[f.name]["lon"])
-            for f in jpg_files if f.name in state.location_overrides
+            i: (state.location_overrides[i]["lat"], state.location_overrides[i]["lon"])
+            for i in ids if i in state.location_overrides
         },
         "line": precompute.snapshot_line(state),
         "polygon_layer": precompute.snapshot_polygon(state),
         "status": "done",
         "results": [
-            {"file": f.name, "success": True, "message": "", "output_file": f.name}
-            for f in jpg_files
+            {"file": i, "success": True, "message": "", "output_file": i}
+            for i in ids
         ],
     }
     try:

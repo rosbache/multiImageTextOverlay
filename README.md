@@ -14,6 +14,8 @@ For Windows executable build and deployment instructions, see [BUILDING.md](BUIL
 - Displays image direction in degrees with cardinal directions
 - Optionally looks up the nearest street address from GPS coordinates
 - Calculates chainage from a SOSI `KURVE` reference line or a LandXML alignment (using its stations), with optional left/right offset text
+- Loads a folder with all or some of the folders below it (web UI)
+- Sorts images into subfolders by GeoPackage polygon area or by chainage interval (web UI)
 - Adds optional project information at the top of every image
 - Supports customizable text appearance, padding, and outline styling
 - Provides live preview, map view, and selective processing in the web UI
@@ -153,6 +155,7 @@ The web interface has three panels and two main views:
 
 **Loading images:**
 - **Folder tab** — type (or paste) a folder path and click *Load*. The server scans the folder; addresses saved earlier show up right away. Click *Look up addresses* (Address settings) to look up the rest in the background.
+- **Subfolders** — tick this next to the folder path to also load images from the folders below it, at any depth. *Choose…* lists those folders with the number of images in each, so you can pick which ones to load; ticking a folder also ticks the folders below it. Everything is ticked to begin with except the output folder, so processed copies are not loaded again. Folders you wrote output to earlier under another name are ticked, so untick those. Folders starting with `.` are skipped.
 - **Upload tab** — drag-and-drop JPG files onto the drop zone, or click to browse. Files are copied to a temporary folder on the server.
 
 **Selecting images:**
@@ -165,7 +168,7 @@ The web interface has three panels and two main views:
 The selection is what *Process Selected* processes. These hints are also shown at the top of the image list.
 
 **Processing:**  
-Click *Process All* to batch-process every loaded image, or *Process Selected* to process only the currently selected subset. A progress bar and live status message update as each file completes. Output is written to the *Output folder* field (defaults to `<input folder>/processed` if left blank).
+Click *Process All* to batch-process every loaded image, or *Process Selected* to process only the currently selected subset. A progress bar and live status message update as each file completes. Output is written to the *Output folder* field (defaults to `<input folder>/processed` if left blank). A plain name such as `report` makes that folder inside the input folder; a full path is used as it is. Images from subfolders go into the same subfolders of the output folder: `day1/IMG_1.jpg` becomes `processed/day1/IMG_1.jpg`.
 
 **Correcting GPS Locations:**
 
@@ -315,6 +318,27 @@ Images taken before the start or after the end of the line get `N/A`.
 | Apply Layer / Clear | Use the selected layer, or remove it. |
 | Add field to project description | Shows the value under the project info line. |
 | Append field to output filename | Adds the value to the name of each output file. |
+
+#### Organize into folders
+
+Sorts the loaded images into subfolders: one per area of the polygon layer,
+or one per chainage interval along the reference line. Use it to tidy up a
+folder with many images, before or after processing.
+
+| Setting | What it does |
+|---|---|
+| Group by | *Polygon area*: one folder per value of the field chosen under **Polygon layer** (apply a layer first). *Chainage interval*: one folder per interval along the line applied under **Line / Chainage**. |
+| Chainage interval (m) | Width of each chainage folder. With 100 the folders are `kp 0+000 - 0+100`, `kp 0+100 - 0+200`, … An image exactly at 0+100 goes into `kp 0+100 - 0+200`. The prefix and the chainage start offset come from **Line / Chainage**. |
+| Action | *Move* takes the images out of the loaded folder; *Copy* leaves them where they are. |
+| Destination folder | Where the subfolders are made. Leave it blank to make them inside the loaded image folder. A plain name such as `sorted` makes that folder inside the loaded image folder; a full path such as `C:\Photos\sorted` is used as it is. |
+| Preview groups | Lists the folders and how many images go into each. Nothing is moved. |
+| Organize | Shows the folders again for you to confirm, then moves or copies the images. |
+
+- Images loaded from subfolders are gathered too, so you can regroup an already organized folder, for example with another interval. Images already in the right folder stay there. Folders left empty are not deleted.
+- With images selected in the image list, only those are organized; otherwise all images in the folder.
+- Images without coordinates, outside every polygon, or before the start or after the end of the line go into `_Unsorted`.
+- Locations you moved on the map are used, but they are not written into the images.
+- An existing file is never overwritten: the new one gets `_1`, `_2`, … added to its name.
 
 ### Version and user guide
 

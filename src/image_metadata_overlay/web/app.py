@@ -14,7 +14,7 @@ from image_metadata_overlay import __version__
 from image_metadata_overlay.paths import resource_path
 from image_metadata_overlay.web.state import AppState
 from image_metadata_overlay.web.routes import (
-    app_control, export, geo, images, processing, settings, user_guide,
+    app_control, export, geo, images, organize, processing, settings, user_guide,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -37,6 +37,7 @@ def create_app() -> FastAPI:
     app.include_router(processing.router)
     app.include_router(geo.router)
     app.include_router(export.router)
+    app.include_router(organize.router)
     app.include_router(app_control.router)
     app.include_router(user_guide.router)
     return app

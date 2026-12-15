@@ -240,6 +240,7 @@
     .img-item { display: flex; align-items: center; gap: 6px; }
     .img-item .check { display: inline-block; width: 13px; height: 13px; border: 1.5px solid var(--muted); border-radius: 3px; margin-right: 2px; flex-shrink: 0; vertical-align: middle; position: relative; top: -1px; }
     .img-item .item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+    .img-item .item-folder { color: var(--muted); font-size: .68rem; max-width: 45%; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .img-item.selected .check { background: #e9a020; border-color: #e9a020; }
     .img-item.selected .check::after { content: ''; position: absolute; left: 3px; top: 0px; width: 5px; height: 8px; border: 2px solid #000; border-top: none; border-left: none; transform: rotate(45deg); }
     .selection-bar { display: none; align-items: center; gap: 6px; padding: 6px 12px; background: #1a1400; border-bottom: 1px solid #e9a02040; flex-shrink: 0; }
@@ -255,6 +256,18 @@
     .geo-status-pill.warn { color: var(--warning); }
     .geo-status-pill.err { color: var(--error); }
     .geo-status-summary { font-size: .75rem; color: var(--muted); padding: 0 2px 8px; line-height: 1.4; }
+
+    /* ── Folder picker ── */
+    #folder-picker { margin: auto; width: min(560px, 92vw); max-height: 80vh; padding: 16px; background: var(--panel); color: var(--text);
+                     border: 1px solid var(--border); border-radius: var(--radius); }
+    #folder-picker::backdrop { background: rgba(0,0,0,.55); }
+    #folder-picker h2 { font-size: .95rem; margin: 0 0 4px; }
+    #folder-picker-root { font-size: .75rem; color: var(--muted); overflow-wrap: anywhere; }
+    #folder-picker-list { max-height: 48vh; overflow-y: auto; margin: 10px 0; padding: 6px; background: var(--input-bg); border: 1px solid var(--border); border-radius: var(--radius); }
+    #folder-picker-list label { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 3px 0; font-size: .82rem; cursor: pointer; }
+    #folder-picker-list label span:nth-of-type(1) { flex: 1; overflow-wrap: anywhere; }
+    #folder-picker-list .count { color: var(--muted); font-size: .75rem; }
+    .folder-picker-row { display: flex; align-items: center; gap: 6px; }
 
     /* ── Bottom bar ── */
     .bottombar {
@@ -278,7 +291,7 @@
       transition: background .12s, color .12s;
     }
     .tab-btn.active { background: var(--card); color: var(--text); }
-    #folder-input-area, #upload-input-area { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+    #folder-input-area, #upload-input-area { display: flex; align-items: center; gap: 6px; flex: 1 1 460px; min-width: 0; }
     #upload-input-area { display: none; }
     #folder-path-input {
       flex: 1;
@@ -889,6 +902,35 @@
         </div>
       </details>
 
+      <details>
+        <summary>Organize into folders</summary>
+        <div class="settings-body">
+          <label>Group by
+            <select id="org-mode">
+              <option value="polygon">Polygon area (GeoPackage field)</option>
+              <option value="chainage">Chainage interval</option>
+            </select>
+          </label>
+          <label id="org-interval-row" title="Width of each chainage folder. With 100: 0+000 - 0+100, 0+100 - 0+200, … An image exactly at 0+100 goes into 0+100 - 0+200.">Chainage interval (m)
+            <input type="number" id="org-interval" value="100" min="1" step="1" />
+          </label>
+          <label>Action
+            <select id="org-operation">
+              <option value="move">Move images into subfolders</option>
+              <option value="copy">Copy images into subfolders</option>
+            </select>
+          </label>
+          <label title="Where the subfolders are made. Leave blank to make them inside the loaded image folder. A plain name makes that folder inside the image folder; a full path is used as it is.">Destination folder
+            <input type="text" id="org-dest" placeholder="Blank = inside the image folder" />
+          </label>
+          <div style="display:flex;gap:5px">
+            <button class="btn" id="btn-organize-preview" disabled style="flex:1;font-size:.78rem;padding:6px 8px" title="Show the folders and how many images go into each, without changing any file">Preview groups</button>
+            <button class="btn btn-accent" id="btn-organize" disabled style="flex:1;font-size:.78rem;padding:6px 8px">Organize</button>
+          </div>
+          <div id="organize-result" style="font-size:.72rem;color:var(--muted);min-height:1em"></div>
+        </div>
+      </details>
+
     </div>
   </div>
 
@@ -978,6 +1020,20 @@
 
 </div>
 
+<!-- ══ Folder picker (opened by "Choose…") ══ -->
+<dialog id="folder-picker" aria-labelledby="folder-picker-title">
+  <h2 id="folder-picker-title">Load images from</h2>
+  <div id="folder-picker-root"></div>
+  <div id="folder-picker-list"></div>
+  <div class="folder-picker-row">
+    <button class="btn" id="btn-folders-all">All</button>
+    <button class="btn" id="btn-folders-none">None</button>
+    <span id="folder-picker-total" style="flex:1;text-align:center;font-size:.78rem;color:var(--muted)"></span>
+    <button class="btn" id="btn-folders-cancel">Cancel</button>
+    <button class="btn btn-accent" id="btn-folders-load">Load</button>
+  </div>
+</dialog>
+
 <!-- ══ BOTTOM BAR ══ -->
 <div class="bottombar">
 
@@ -990,6 +1046,10 @@
   <!-- Folder tab -->
   <div id="folder-input-area">
     <input type="text" id="folder-path-input" placeholder="Input folder path…" />
+    <label style="display:flex;flex-direction:row;align-items:center;gap:5px;font-size:.78rem;color:var(--muted);white-space:nowrap;cursor:pointer" title="Also load images from the folders below the input folder">
+      <input type="checkbox" id="scan-subfolders" style="accent-color:var(--accent)" /> Subfolders
+    </label>
+    <button class="btn" id="btn-pick-folders" style="display:none;white-space:nowrap" title="Choose which folders to load images from">Choose…</button>
     <button class="btn" id="btn-load-folder">Load</button>
   </div>
 
@@ -1003,7 +1063,7 @@
 
   <!-- Output dir -->
   <span class="output-label">→ Output:</span>
-  <input type="text" id="output-path-input" placeholder="Output folder (leave blank for input/processed)" style="width:220px" />
+  <input type="text" id="output-path-input" placeholder="Output folder (leave blank for input/processed)" title="Leave blank for a folder named processed inside the image folder. A plain name makes that folder inside the image folder; a full path is used as it is." style="width:220px" />
 
   <!-- Process selected / all -->
   <button class="btn btn-amber" id="btn-process-selected" disabled>Process Selected</button>
@@ -1031,6 +1091,7 @@
 // ── State ──
 let state = {
   sourceFolder: '',
+  withSubfolders: false,   // images below sourceFolder are loaded too (names are then sub/a.jpg)
   images: [],
   selectedImage: null,     // for preview
   selectedSet: new Set(),  // for processing
@@ -1106,6 +1167,16 @@ function applyBasicSettingsToForm(d) {
   document.getElementById('s-polygon-append-filename').checked = d.polygon_append_filename || false;
   if (d.chainage_interval !== undefined) document.getElementById('s-chainage-interval').value = d.chainage_interval;
   if (d.chainage_label_interval !== undefined) document.getElementById('s-chainage-label-interval').value = d.chainage_label_interval;
+  if (d.scan_subfolders !== undefined) document.getElementById('scan-subfolders').checked = !!d.scan_subfolders;
+  if (d.folder_choice && typeof d.folder_choice.root === 'string') {
+    folderChoice = { root: d.folder_choice.root, picks: { ...d.folder_choice.picks } };
+  }
+  _updateFolderPickerButton();
+  if (d.organize_mode) document.getElementById('org-mode').value = d.organize_mode;
+  if (d.organize_interval_m) document.getElementById('org-interval').value = d.organize_interval_m;
+  if (d.organize_operation) document.getElementById('org-operation').value = d.organize_operation;
+  if (d.organize_dest !== undefined) document.getElementById('org-dest').value = d.organize_dest || '';
+  _updateOrganizeForm();
 }
 
 // ── Load defaults from API ──
@@ -1200,6 +1271,12 @@ function gatherFullSettings() {
     gpkg_path: document.getElementById('s-gpkg-path').value,
     gpkg_layer: gpkgLayerSel ? gpkgLayerSel.value : '',
     gpkg_field: gpkgFieldSel ? gpkgFieldSel.value : '',
+    scan_subfolders: document.getElementById('scan-subfolders').checked,
+    folder_choice: folderChoice,
+    organize_mode: document.getElementById('org-mode').value,
+    organize_interval_m: parseFloat(document.getElementById('org-interval').value) || 100,
+    organize_operation: document.getElementById('org-operation').value,
+    organize_dest: document.getElementById('org-dest').value,
   };
 }
 
@@ -1447,6 +1524,7 @@ function populateImageList(images, sourceFolder, summary) {
   updateGeoSummary();
 
   state.hasCompletedJob = false;  // new image set invalidates any previous job export
+  _updateOrganizeForm();
 
   if (images.length === 0) {
     list.innerHTML = '<p class="no-images">No JPG images found.</p>';
@@ -1459,9 +1537,10 @@ function populateImageList(images, sourceFolder, summary) {
   for (const name of images) {
     const div = document.createElement('div');
     div.className = 'img-item';
+    const folder = name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : '';
     // checkbox indicator + name + edit indicator
     const editIndicator = '<span class="edit-indicator" style="display:none;color:var(--warning);margin-left:4px;" title="Location edited">📍</span>';
-    div.innerHTML = `<span class="check"></span><span class="item-name">${_escHtml(name)}</span>${editIndicator}<span class="geo-status-pill" data-status="missing">Missing</span>`;
+    div.innerHTML = `<span class="check"></span><span class="item-name">${_escHtml(name.slice(name.lastIndexOf('/') + 1))}</span>${folder ? `<span class="item-folder">${_escHtml(folder)}</span>` : ''}${editIndicator}<span class="geo-status-pill" data-status="missing">Missing</span>`;
     div.title = name;
     div.dataset.name = name;
     div.addEventListener('click', e => handleItemClick(name, div, e));
@@ -1644,37 +1723,149 @@ document.addEventListener('keydown', e => {
 });
 
 // ── Load folder ──
-document.getElementById('btn-load-folder').addEventListener('click', async () => {
+// Which folders to load when "Subfolders" is on. Only folders the user has decided
+// about are in picks; any other folder is loaded unless it holds processed output.
+let folderChoice = { root: '', picks: {} };   // picks: {"sub/folder": true | false}
+
+function _normFolder(path) {
+  return path.trim().replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+}
+
+function _isFolderPicked(root, folder) {
+  const pick = folderChoice.root === _normFolder(root) ? folderChoice.picks[folder.path] : undefined;
+  return pick ?? !folder.is_output;
+}
+
+function _updateFolderPickerButton(label) {
+  const btn = document.getElementById('btn-pick-folders');
+  btn.style.display = document.getElementById('scan-subfolders').checked ? '' : 'none';
+  btn.textContent = label || 'Choose…';
+}
+
+async function _postJson(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = Array.isArray(d.detail) ? d.detail.map(e => e.msg).join('; ') : d.detail;
+    throw new Error(msg || 'Request failed');
+  }
+  return d;
+}
+
+async function _listSubfolders(path) {
+  const d = await _postJson('/api/list-subfolders', {
+    path, output_dir: document.getElementById('output-path-input').value,
+  });
+  return d.folders;
+}
+
+// Load a folder, with the chosen folders below it if withSubfolders. Returns the image summary.
+async function loadFolder(path, withSubfolders) {
+  let subfolders = null;
+  if (withSubfolders) {
+    const withImages = (await _listSubfolders(path)).filter(f => f.count > 0);
+    subfolders = withImages.filter(f => _isFolderPicked(path, f)).map(f => f.path);
+    _updateFolderPickerButton(`${subfolders.length} of ${withImages.length} folders…`);
+  }
+  const d = await _postJson('/api/load-folder', { path, subfolders });
+  state.withSubfolders = withSubfolders;
+  populateImageList(d.images, d.source_folder, d.summary);
+  stopGeocodePolling();
+  if (map) await refreshMapLocations();
+  if (lineActive) await fetchAndUpdateChainages();
+  return { ...d.summary, folders: subfolders ? subfolders.length : null };
+}
+
+// Image names to send for "all images": the server reads an empty list as all
+// images in the folder, so with subfolders the loaded images are named.
+function _requestedImages() {
+  if (state.selectedSet.size) return [...state.selectedSet];
+  return state.withSubfolders ? state.images : [];
+}
+
+async function loadFolderFromInput() {
   const path = document.getElementById('folder-path-input').value.trim();
   if (!path) { setStatus('Enter a folder path first', 'err'); return; }
   setStatus('Scanning folder…', 'info');
   try {
-    const res = await fetch('/api/load-folder', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path }),
-    });
-    if (!res.ok) {
-      const err = await res.json();
-      setStatus(err.detail || 'Failed to load folder', 'err');
-      return;
-    }
-    const d = await res.json();
-    populateImageList(d.images, d.source_folder, d.summary);
-    setStatus(`Loaded ${formatSummary(d.summary)}.`, 'ok');
-    stopGeocodePolling();
-    
-    // Refresh map if it exists
-    if (map) {
-      await refreshMapLocations();
-    }
-    // Recalculate chainages if a line is active
-    if (lineActive) {
-      await fetchAndUpdateChainages();
-    }
+    const summary = await loadFolder(path, document.getElementById('scan-subfolders').checked);
+    const from = summary.folders === null ? '' : ` from ${summary.folders} folder${summary.folders === 1 ? '' : 's'}`;
+    setStatus(`Loaded ${formatSummary(summary)}${from}.`, 'ok');
   } catch (e) {
-    setStatus('Error: ' + e.message, 'err');
+    setStatus(e.message, 'err');
   }
+}
+document.getElementById('btn-load-folder').addEventListener('click', loadFolderFromInput);
+document.getElementById('scan-subfolders').addEventListener('change', () => _updateFolderPickerButton());
+
+// ── Folder picker ──
+let pickerFolders = [];
+
+function _pickerBoxes() {
+  return [...document.querySelectorAll('#folder-picker-list input')];
+}
+
+function _updatePickerTotal() {
+  const picked = _pickerBoxes().map((box, i) => box.checked ? pickerFolders[i].count : 0);
+  const images = picked.reduce((a, n) => a + n, 0);
+  document.getElementById('folder-picker-total').textContent =
+    `${images} image${images === 1 ? '' : 's'} in ${picked.filter(n => n > 0).length} folder(s)`;
+}
+
+async function openFolderPicker() {
+  const path = document.getElementById('folder-path-input').value.trim();
+  if (!path) { setStatus('Enter a folder path first', 'err'); return; }
+  setStatus('Looking for folders with images…', 'info');
+  try {
+    pickerFolders = await _listSubfolders(path);
+  } catch (e) {
+    setStatus(e.message, 'err');
+    return;
+  }
+  clearStatus();
+  document.getElementById('folder-picker-root').textContent = path;
+  const list = document.getElementById('folder-picker-list');
+  list.innerHTML = pickerFolders.map(f => {
+    const depth = f.path ? f.path.split('/').length : 0;
+    const name = f.path ? f.path.slice(f.path.lastIndexOf('/') + 1) : 'The input folder itself';
+    return `<label style="padding-left:${depth * 18}px" title="${_escHtml(f.path)}">` +
+      `<input type="checkbox" ${_isFolderPicked(path, f) ? 'checked' : ''}>` +
+      `<span>${_escHtml(name)}</span><span class="count">${f.is_output ? 'output folder · ' : ''}${f.count || ''}</span></label>`;
+  }).join('');
+  _pickerBoxes().forEach((box, i) => box.addEventListener('change', () => {
+    // A folder takes the folders below it along; they can still be changed one by one
+    const prefix = pickerFolders[i].path + '/';
+    if (pickerFolders[i].path) {
+      _pickerBoxes().forEach((b, j) => {
+        if (pickerFolders[j].path.startsWith(prefix)) b.checked = box.checked;
+      });
+    }
+    _updatePickerTotal();
+  }));
+  _updatePickerTotal();
+  document.getElementById('folder-picker').showModal();
+}
+
+function _setAllPickerBoxes(checked) {
+  _pickerBoxes().forEach(b => { b.checked = checked; });
+  _updatePickerTotal();
+}
+
+document.getElementById('btn-pick-folders').addEventListener('click', openFolderPicker);
+document.getElementById('btn-folders-all').addEventListener('click', () => _setAllPickerBoxes(true));
+document.getElementById('btn-folders-none').addEventListener('click', () => _setAllPickerBoxes(false));
+document.getElementById('btn-folders-cancel').addEventListener('click', () => document.getElementById('folder-picker').close());
+document.getElementById('btn-folders-load').addEventListener('click', () => {
+  const picks = {};
+  _pickerBoxes().forEach((b, i) => { picks[pickerFolders[i].path] = b.checked; });
+  folderChoice = { root: _normFolder(document.getElementById('folder-path-input').value), picks };
+  saveSettingsToLocalStorage();
+  document.getElementById('folder-picker').close();
+  loadFolderFromInput();
 });
 
 document.getElementById('folder-path-input').addEventListener('keydown', e => {
@@ -1695,6 +1886,7 @@ async function handleFiles(fileList) {
       return;
     }
     const d = await res.json();
+    state.withSubfolders = false;
     populateImageList(d.images, d.source_folder, d.summary);
     setStatus(`Uploaded ${formatSummary(d.summary)}.`, 'ok');
     stopGeocodePolling();
@@ -1879,7 +2071,7 @@ async function triggerProcess(filenames) {
         source_folder: state.sourceFolder,
         output_dir: outputDir,
         settings,
-        filenames,
+        filenames: isAll ? (state.withSubfolders ? state.images : []) : filenames,
       }),
     });
     if (!res.ok) {
@@ -1926,7 +2118,7 @@ document.getElementById('btn-export-report').addEventListener('click', async () 
         body: JSON.stringify({
           source_folder: state.sourceFolder,
           settings: gatherSettings(),
-          filenames: [...state.selectedSet],
+          filenames: _requestedImages(),
         }),
       });
     }
@@ -2047,6 +2239,11 @@ document.getElementById('s-output-quality').addEventListener('input', e => {
   document.querySelectorAll('[id^="s-"], #output-path-input').forEach(el => {
     el.addEventListener('input', schedulePreviewUpdate);
     el.addEventListener('change', schedulePreviewUpdate);
+    el.addEventListener('input', scheduleAutosave);
+    el.addEventListener('change', scheduleAutosave);
+  });
+  // Organize options are saved too, but do not change the preview
+  document.querySelectorAll('[id^="org-"], #scan-subfolders').forEach(el => {
     el.addEventListener('input', scheduleAutosave);
     el.addEventListener('change', scheduleAutosave);
   });
@@ -3199,6 +3396,98 @@ refreshMapLocations = async function () {
   await _origRefreshMapLocations.apply(this, arguments);
   if (polygonLayerActive) await fetchPolygonValues();
 };
+
+// ── Organize into folders ──
+function _updateOrganizeForm() {
+  const mode = document.getElementById('org-mode').value;
+  document.getElementById('org-interval-row').style.display = mode === 'chainage' ? '' : 'none';
+  const hasImages = !!state.sourceFolder && state.images.length > 0;
+  document.getElementById('btn-organize-preview').disabled = !hasImages;
+  document.getElementById('btn-organize').disabled = !hasImages;
+}
+
+// Selected images if any, otherwise the whole folder
+function _organizeRequest() {
+  return {
+    source_folder: state.sourceFolder,
+    mode: document.getElementById('org-mode').value,
+    interval_m: parseFloat(document.getElementById('org-interval').value) || 100,
+    prefix: document.getElementById('s-chainage-prefix').value || '',
+    start_m: parseFloat(document.getElementById('s-chainage-start-m').value) || 0,
+    operation: document.getElementById('org-operation').value,
+    dest_folder: document.getElementById('org-dest').value.trim(),
+    filenames: _requestedImages(),
+  };
+}
+
+function _renderOrganizeFolders(d, heading) {
+  const rows = d.folders.map(f =>
+    `<div style="display:flex;justify-content:space-between;gap:8px">` +
+    `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${_escHtml(f.name)}">${_escHtml(f.name)}</span>` +
+    `<span>${f.count}</span></div>`).join('');
+  document.getElementById('organize-result').innerHTML =
+    `<div style="color:var(--text);margin-bottom:3px">${_escHtml(heading)}</div>${rows}` +
+    `<div style="margin-top:3px" title="${_escHtml(d.dest_root)}">In: ${_escHtml(d.dest_root)}</div>`;
+}
+
+async function previewOrganize() {
+  const req = _organizeRequest();
+  setStatus('Working out folders…', 'info');
+  try {
+    const d = await _postJson('/api/organize-preview', req);
+    const scope = state.selectedSet.size ? `${d.total} selected image(s)` : `all ${d.total} image(s)`;
+    _renderOrganizeFolders(d, `${d.folders.length} folder(s) for ${scope} — nothing moved yet`);
+    setStatus(`Preview: ${d.folders.length} folder(s)` +
+              (d.unsorted ? `, ${d.unsorted} image(s) could not be placed` : ''), 'ok');
+    return d;
+  } catch (e) {
+    document.getElementById('organize-result').textContent = '';
+    setStatus(e.message, 'err');
+    return null;
+  }
+}
+
+async function runOrganize() {
+  const req = _organizeRequest();
+  const plan = await previewOrganize();
+  if (!plan) return;
+  const verb = req.operation === 'move' ? 'Move' : 'Copy';
+  const list = plan.folders.slice(0, 15).map(f => `  ${f.name}: ${f.count}`).join('\n') +
+               (plan.folders.length > 15 ? `\n  … and ${plan.folders.length - 15} more` : '');
+  if (!confirm(`${verb} ${plan.total} image(s) into ${plan.folders.length} subfolder(s) of\n` +
+               `${plan.dest_root}?\n\n${list}\n\nExisting files are never overwritten.`)) return;
+
+  const btn = document.getElementById('btn-organize');
+  btn.disabled = true;
+  setStatus(`${verb === 'Move' ? 'Moving' : 'Copying'} images…`, 'info');
+  try {
+    const d = await _postJson('/api/organize', req);
+    const past = req.operation === 'move' ? 'Moved' : 'Copied';
+    _renderOrganizeFolders(d, `${past} ${d.done} image(s) into ${d.folders.length} folder(s)`);
+    let msg = `✓ ${past} ${d.done} image(s) into ${d.folders.length} folder(s)`;
+    if (d.renamed.length) msg += `, ${d.renamed.length} renamed to avoid overwriting`;
+    if (d.failed.length) msg += `, ${d.failed.length} failed (${d.failed[0].file}: ${d.failed[0].message})`;
+    setStatus(msg, d.failed.length ? 'err' : 'ok');
+    // Moved images are no longer in the loaded folder
+    if (req.operation === 'move') await reloadCurrentFolder();
+  } catch (e) {
+    setStatus(e.message, 'err');
+  } finally {
+    _updateOrganizeForm();
+  }
+}
+
+async function reloadCurrentFolder() {
+  if (!state.sourceFolder) return;
+  await loadFolder(state.sourceFolder, state.withSubfolders);
+}
+
+document.getElementById('org-mode').addEventListener('change', () => {
+  document.getElementById('organize-result').textContent = '';
+  _updateOrganizeForm();
+});
+document.getElementById('btn-organize-preview').addEventListener('click', previewOrganize);
+document.getElementById('btn-organize').addEventListener('click', runOrganize);
 
 
 </script>

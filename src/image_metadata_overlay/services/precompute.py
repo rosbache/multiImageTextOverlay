@@ -11,6 +11,7 @@ the CLI constructs an equivalent lightweight context.
 
 import asyncio
 import logging
+import os
 from pathlib import Path
 from typing import Optional, Protocol
 
@@ -38,6 +39,95 @@ def get_jpg_files(folder: str) -> list[Path]:
     ]
 
 
+def image_id(f: Path, root: Optional[Path] = None) -> str:
+    """Key for an image: its path below *root* with forward slashes.
+
+    For an image directly in *root* (or without a *root*) this is the file name.
+    Images in subfolders get e.g. ``day1/IMG_1.jpg``, so equal file names in
+    different folders stay apart.
+    """
+    return f.name if root is None else f.relative_to(root).as_posix()
+
+
+def _is_below(rel: str) -> bool:
+    """True if the relative path *rel* cannot point outside its root."""
+    p = Path(rel)
+    return not p.anchor and ".." not in p.parts
+
+
+def _folder_key(folder) -> str:
+    return os.path.normcase(os.path.abspath(folder))
+
+
+def set_scan_folders(ctx, folder: Path, subfolders: Optional[list[str]]) -> None:
+    """Remember which folders below *folder* to read images from.
+
+    *subfolders* are paths relative to *folder* ("" is the folder itself);
+    None means only the folder itself.
+    """
+    if subfolders is None:
+        ctx.scan_folders.pop(_folder_key(folder), None)
+    else:
+        ctx.scan_folders[_folder_key(folder)] = [s for s in subfolders if _is_below(s)]
+
+
+def list_images(folder: Path, ctx) -> list[Path]:
+    """JPG images of a loaded folder, including its chosen subfolders, in display order."""
+    subfolders = ctx.scan_folders.get(_folder_key(folder), [""])
+    images: list[Path] = []
+    for sub in dict.fromkeys(subfolders):
+        try:
+            images += sorted(get_jpg_files(str(folder / sub)))
+        except OSError as e:   # removed or not readable since it was listed
+            logger.warning(f"Could not read folder {folder / sub}: {e}")
+    return images
+
+
+def select_images(folder: Path, ids: list[str], ctx) -> list[Path]:
+    """The images with these ids (see :func:`image_id`), or all images if *ids* is empty."""
+    if not ids:
+        return list_images(folder, ctx)
+    files = [folder / i for i in dict.fromkeys(ids) if _is_below(i)]
+    return [f for f in files if f.suffix.lower() in (".jpg", ".jpeg") and f.is_file()]
+
+
+def list_subfolders(folder: Path, output_dir: Path) -> list[dict]:
+    """Folders with images at or below *folder*, and the folders leading to them.
+
+    Each is ``{"path", "count", "is_output"}``: the path relative to *folder*
+    ("" is the folder itself), the number of images directly in it, and whether
+    it is in *output_dir*, where processed copies are written. Hidden folders
+    are skipped.
+    """
+    counts: dict[str, int] = {"": 0}
+    for dirpath, dirnames, filenames in os.walk(folder):
+        dirnames[:] = [d for d in dirnames if not d.startswith((".", "$"))]
+        n = sum(name.lower().endswith((".jpg", ".jpeg")) for name in filenames)
+        if n:
+            rel = Path(dirpath).relative_to(folder)
+            counts[rel.as_posix() if rel.parts else ""] = n
+            for parent in rel.parents:
+                counts.setdefault(parent.as_posix() if parent.parts else "", 0)
+
+    out_key, root_key = _folder_key(output_dir), _folder_key(folder)
+
+    def is_output(rel: str) -> bool:
+        key = _folder_key(folder / rel)
+        return out_key != root_key and (key == out_key or key.startswith(out_key + os.sep))
+
+    return [{"path": rel, "count": counts[rel], "is_output": is_output(rel)}
+            for rel in sorted(counts, key=lambda r: r.lower().split("/"))]
+
+
+def output_folder(source: Path, output_dir: str) -> Path:
+    """Folder for processed images, from the web UI's Output field.
+
+    Blank means ``processed``. A relative folder is inside the image folder, not
+    the server's working directory (joining keeps an absolute path as it is).
+    """
+    return source / (output_dir.strip() or "processed")
+
+
 def build_image_summary(jpg_files: list[Path]) -> dict:
     """Return simple metadata for a scanned image set."""
     total_size_bytes = sum(f.stat().st_size for f in jpg_files if f.is_file())
@@ -48,9 +138,9 @@ def build_image_summary(jpg_files: list[Path]) -> dict:
     }
 
 
-def _coords_for(f: Path, ctx: LookupContext) -> tuple:
+def _coords_for(f: Path, ctx: LookupContext, root: Optional[Path] = None) -> tuple:
     """(lat, lon) for *f*, preferring a staged location override."""
-    fn = f.name
+    fn = image_id(f, root)
     if fn in ctx.location_overrides:
         ov = ctx.location_overrides[fn]
         return ov["lat"], ov["lon"]
@@ -60,6 +150,12 @@ def _coords_for(f: Path, ctx: LookupContext) -> tuple:
         return meta.get("_lat_decimal"), meta.get("_lon_decimal")
     except Exception:
         return None, None
+
+
+def build_location_map(jpg_files: list[Path], ctx: LookupContext,
+                       root: Optional[Path] = None) -> dict:
+    """(lat, lon) per image id, staged location overrides first; (None, None) if unknown."""
+    return {image_id(f, root): _coords_for(f, ctx, root) for f in jpg_files}
 
 
 def cached_address(ctx: LookupContext, lat: Optional[float],
@@ -81,9 +177,10 @@ def cached_address(ctx: LookupContext, lat: Optional[float],
     return addr
 
 
-def lookup_address(image_path: Path, ctx: LookupContext) -> Optional[str]:
+def lookup_address(image_path: Path, ctx: LookupContext,
+                   root: Optional[Path] = None) -> Optional[str]:
     """Known address for an image (overrides first), without any online lookup."""
-    lat, lon = _coords_for(image_path, ctx)
+    lat, lon = _coords_for(image_path, ctx, root)
     return cached_address(ctx, lat, lon)
 
 
@@ -116,7 +213,7 @@ def cancel_geocode(ctx: LookupContext) -> None:
 
 
 async def geocode_images(jpg_files: list[Path], timeout: int, ctx: LookupContext,
-                         generation: int):
+                         generation: int, root: Optional[Path] = None):
     """Look up addresses for images that have none yet (runs in thread pool).
 
     Saved addresses within ``ctx.address_radius_m`` are reused without a
@@ -127,7 +224,7 @@ async def geocode_images(jpg_files: list[Path], timeout: int, ctx: LookupContext
 
     def geocode_one(f: Path) -> None:
         try:
-            lat, lon = _coords_for(f, ctx)
+            lat, lon = _coords_for(f, ctx, root)
             if lat is None or lon is None or cached_address(ctx, lat, lon):
                 return
             resolve_address(ctx, lat, lon, timeout)
@@ -149,26 +246,27 @@ async def geocode_images(jpg_files: list[Path], timeout: int, ctx: LookupContext
 
 
 def build_address_map(jpg_files: list[Path], show_address: bool,
-                      geocoder_timeout: int, ctx: LookupContext) -> dict:
+                      geocoder_timeout: int, ctx: LookupContext,
+                      root: Optional[Path] = None) -> dict:
     """Resolve an address per image: known addresses first, online lookup for misses."""
     address_map: dict[str, Optional[str]] = {}
     for f in jpg_files:
         addr = None
         if show_address:
             try:
-                lat, lon = _coords_for(f, ctx)
+                lat, lon = _coords_for(f, ctx, root)
                 if lat is not None and lon is not None:
                     addr = resolve_address(ctx, lat, lon, geocoder_timeout)
             except Exception as e:
                 logger.warning(f"On-demand geocode failed for {f.name}: {e}")
-        address_map[f.name] = addr
+        address_map[image_id(f, root)] = addr
     return address_map
 
 
 def build_chainage_map(jpg_files: list[Path], cfg: OverlayConfig,
-                       ctx: LookupContext) -> dict:
+                       ctx: LookupContext, root: Optional[Path] = None) -> dict:
     """Chainage per image when a reference line is loaded and chainage is enabled."""
-    chainage_map: dict[str, Optional[str]] = {f.name: None for f in jpg_files}
+    chainage_map: dict[str, Optional[str]] = {image_id(f, root): None for f in jpg_files}
     if ctx.active_line is None or not cfg.show_chainage:
         return chainage_map
     try:
@@ -176,8 +274,8 @@ def build_chainage_map(jpg_files: list[Path], cfg: OverlayConfig,
         from image_metadata_overlay.geo import chainage as cc
         locs = []
         for f in jpg_files:
-            lat, lon = _coords_for(f, ctx)
-            locs.append({"filename": f.name, "lat": lat, "lon": lon})
+            lat, lon = _coords_for(f, ctx, root)
+            locs.append({"filename": image_id(f, root), "lat": lat, "lon": lon})
         results = cc.batch_calculate_chainages(
             ctx.active_line["line"], locs,
             precision=cfg.chainage_precision,
@@ -191,14 +289,15 @@ def build_chainage_map(jpg_files: list[Path], cfg: OverlayConfig,
     return chainage_map
 
 
-def build_polygon_value_map(jpg_files: list[Path], ctx: LookupContext) -> dict:
+def build_polygon_value_map(jpg_files: list[Path], ctx: LookupContext,
+                            root: Optional[Path] = None) -> dict:
     """For each image compute the polygon field value that contains it (or None)."""
     result: dict[str, Optional[str]] = {}
     if ctx.active_polygon_layer is None:
-        return {f.name: None for f in jpg_files}
+        return {image_id(f, root): None for f in jpg_files}
     for f in jpg_files:
-        lat, lon = _coords_for(f, ctx)
-        result[f.name] = lookup_polygon_value(ctx.active_polygon_layer, lat, lon)
+        lat, lon = _coords_for(f, ctx, root)
+        result[image_id(f, root)] = lookup_polygon_value(ctx.active_polygon_layer, lat, lon)
     return result
 
 
