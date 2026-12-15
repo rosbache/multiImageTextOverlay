@@ -25,14 +25,11 @@ def _build_plan(req: OrganizeRequest, state) -> tuple[organize.Plan, Path, Path]
     # directory (joining keeps an absolute destination as it is)
     dest_root = source / req.dest_folder.strip()
 
-    jpg_files = sorted(precompute.get_jpg_files(str(source)))
-    if req.filenames:
-        names = set(req.filenames)
-        jpg_files = [f for f in jpg_files if f.name in names]
+    jpg_files = precompute.select_images(source, req.filenames, state)
     if not jpg_files:
         raise HTTPException(status_code=400, detail="No JPG images to organize in this folder")
 
-    locations = precompute.build_location_map(jpg_files, state)
+    locations = precompute.build_location_map(jpg_files, state, source)
     if req.mode == "polygon":
         if state.active_polygon_layer is None:
             raise HTTPException(status_code=400,
@@ -44,6 +41,20 @@ def _build_plan(req: OrganizeRequest, state) -> tuple[organize.Plan, Path, Path]
         plan = organize.plan_by_chainage(locations, state.active_line["line"],
                                          req.interval_m, req.start_m, req.prefix)
     return plan, source, dest_root
+
+
+def _follow_moved_images(state, results: list[dict], source: Path, dest_root: Path) -> None:
+    """Keep staged map edits attached to images moved to other folders below *source*."""
+    moved = [(r, state.location_overrides[r["file"]]) for r in results
+             if r["success"] and r["file"] in state.location_overrides]
+    for r, _override in moved:
+        # A subfolder may now hold another image under the old name
+        if "/" in r["file"]:
+            del state.location_overrides[r["file"]]
+    for r, override in moved:
+        target = dest_root / r["folder"] / r["output_file"]
+        if target.is_relative_to(source):
+            state.location_overrides[precompute.image_id(target, source)] = override
 
 
 def _summary(plan: organize.Plan, dest_root: Path) -> dict:
@@ -66,14 +77,17 @@ def organize_preview(req: OrganizeRequest, request: Request):
 @router.post("/api/organize")
 def organize_images(req: OrganizeRequest, request: Request):
     """Move or copy images into subfolders by polygon area or chainage interval."""
-    plan, source, dest_root = _build_plan(req, _state(request))
+    state = _state(request)
+    plan, source, dest_root = _build_plan(req, state)
     try:
         dest_root.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         raise HTTPException(status_code=400, detail=f"Cannot create destination folder: {e}")
     results = organize.execute_plan(plan, source, dest_root, req.operation)
     failed = [r for r in results if not r["success"]]
-    renamed = [r for r in results if r["success"] and r["output_file"] != r["file"]]
+    renamed = [r for r in results if r["success"] and r["output_file"] != Path(r["file"]).name]
+    if req.operation == "move":
+        _follow_moved_images(state, results, source, dest_root)
     logger.info(f"Organized {len(results) - len(failed)} image(s) ({req.operation}, "
                 f"by {req.mode}) into {dest_root}; {len(failed)} failed")
     return {

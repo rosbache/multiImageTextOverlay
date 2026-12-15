@@ -93,7 +93,7 @@
     <div class="gallery">
       {% for e in entries %}
       <figure>
-        <img src="images/{{ e.output_file }}" alt="{{ e.filename }}" loading="lazy">
+        <img src="images/{{ e.output_file | urlencode }}" alt="{{ e.filename }}" loading="lazy">
         <figcaption>
           <span class="fname">{{ e.filename }}</span>
           {% if e.chainage %}{{ e.chainage }}<br>{% endif %}
@@ -137,7 +137,7 @@ const DATA = {{ report_data | tojson }};
     if (e.chainage) tip += ' · ' + e.chainage;
     m.bindTooltip(tip);
     let popup = '<strong>' + e.filename + '</strong>';
-    popup += '<img src="images/' + encodeURIComponent(e.output_file) + '" alt="" style="max-width:240px;max-height:180px;margin:2px 0 4px;border-radius:4px;display:block;">';
+    popup += '<img src="images/' + e.output_file.split('/').map(encodeURIComponent).join('/') + '" alt="" style="max-width:240px;max-height:180px;margin:2px 0 4px;border-radius:4px;display:block;">';
     if (e.chainage) popup += '<br>' + e.chainage;
     if (e.polygon_value) popup += '<br>' + e.polygon_value;
     if (e.address) popup += '<br>' + e.address;

@@ -31,5 +31,5 @@ def test_output_folder_is_relative_to_image_folder(tmp_path, monkeypatch, output
 
     assert expected.is_dir()
     assert Path(st.last_export_context["output_dir"]) == expected
-    assert tasks.tasks[0].args[2] == expected   # the folder the batch job writes to
+    assert tasks.tasks[0].args[3] == expected   # the folder the batch job writes to
     assert not list(cwd.iterdir())

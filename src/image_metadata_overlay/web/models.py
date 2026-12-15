@@ -7,6 +7,13 @@ from pydantic import BaseModel, Field
 
 class FolderRequest(BaseModel):
     path: str
+    # Folders to read, relative to path ("" = path itself); None = only path itself
+    subfolders: Optional[list[str]] = None
+
+
+class SubfoldersRequest(BaseModel):
+    path: str
+    output_dir: str = ""   # as in the Output field; its folders are marked is_output
 
 
 class OverlaySettings(BaseModel):

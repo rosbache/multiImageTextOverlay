@@ -166,7 +166,7 @@ async def clear_line(request: Request):
 
 
 @router.post("/api/calculate-chainages")
-async def calculate_chainages_endpoint(req: CalculateChainagesRequest, request: Request):
+def calculate_chainages_endpoint(req: CalculateChainagesRequest, request: Request):
     """Compute chainage for all GPS-tagged images in *source_folder*."""
     state = _state(request)
     if state.active_line is None:
@@ -175,23 +175,11 @@ async def calculate_chainages_endpoint(req: CalculateChainagesRequest, request: 
     if not folder.exists() or not folder.is_dir():
         raise HTTPException(status_code=400, detail=f"Directory not found: {req.source_folder}")
     try:
-        from image_metadata_overlay.core.exif import extract_exif_data
         from image_metadata_overlay.geo import chainage as cc
-        jpg_files = precompute.get_jpg_files(str(folder))
-        locs = []
-        for f in jpg_files:
-            fn = f.name
-            if fn in state.location_overrides:
-                ov = state.location_overrides[fn]
-                locs.append({"filename": fn, "lat": ov["lat"], "lon": ov["lon"]})
-            else:
-                try:
-                    meta = extract_exif_data(str(f), filename=fn)
-                    locs.append({"filename": fn,
-                                 "lat": meta.get("_lat_decimal"),
-                                 "lon": meta.get("_lon_decimal")})
-                except Exception:
-                    locs.append({"filename": fn, "lat": None, "lon": None})
+        jpg_files = precompute.list_images(folder, state)
+        locations = precompute.build_location_map(jpg_files, state, folder)
+        locs = [{"filename": fn, "lat": lat, "lon": lon}
+                for fn, (lat, lon) in locations.items()]
         results = cc.batch_calculate_chainages(
             state.active_line["line"], locs,
             precision=req.precision,
@@ -328,7 +316,7 @@ async def clear_polygon_layer(request: Request):
 
 
 @router.get("/api/polygon-values")
-async def polygon_values(source_folder: str, request: Request):
+def polygon_values(source_folder: str, request: Request):
     """Return per-image polygon field values for images in *source_folder*."""
     state = _state(request)
     if state.active_polygon_layer is None:
@@ -336,6 +324,6 @@ async def polygon_values(source_folder: str, request: Request):
     folder = Path(source_folder)
     if not folder.exists() or not folder.is_dir():
         raise HTTPException(status_code=400, detail=f"Directory not found: {source_folder}")
-    jpg_files = precompute.get_jpg_files(str(folder))
-    values = precompute.build_polygon_value_map(jpg_files, state)
+    jpg_files = precompute.list_images(folder, state)
+    values = precompute.build_polygon_value_map(jpg_files, state, folder)
     return {"values": values, "field": state.active_polygon_layer["field"]}

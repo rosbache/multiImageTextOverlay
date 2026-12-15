@@ -117,7 +117,7 @@ def test_geocode_images_skips_known_and_counts_lookups(cache_file, monkeypatch, 
     from image_metadata_overlay.services import precompute
 
     coords = {"a.jpg": (60.0, 10.0), "b.jpg": (60.00005, 10.0), "c.jpg": (61.0, 11.0)}
-    monkeypatch.setattr(precompute, "_coords_for", lambda f, ctx: coords[f.name])
+    monkeypatch.setattr(precompute, "_coords_for", lambda f, ctx, root=None: coords[f.name])
     calls = []
 
     def fake_reverse(lat, lon, timeout=5, reuse_radius_m=0.0):
@@ -142,7 +142,7 @@ def test_geocode_images_stops_when_cancelled(cache_file, monkeypatch, tmp_path):
     from image_metadata_overlay.services import precompute
 
     ctx = _ctx(0)
-    monkeypatch.setattr(precompute, "_coords_for", lambda f, c: (60.0 + len(f.name) / 100, 10.0))
+    monkeypatch.setattr(precompute, "_coords_for", lambda f, c, root=None: (60.0 + len(f.name) / 100, 10.0))
 
     def fake_reverse(lat, lon, timeout=5, reuse_radius_m=0.0):
         precompute.cancel_geocode(ctx)  # user presses Stop during the first lookup

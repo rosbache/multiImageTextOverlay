@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse
 from image_metadata_overlay.config import DEFAULT_CONFIG, OverlayConfig
 from image_metadata_overlay.services import precompute
 from image_metadata_overlay.web.models import (
-    FolderRequest, LocationUpdateRequest, PreviewRequest,
+    FolderRequest, LocationUpdateRequest, PreviewRequest, SubfoldersRequest,
 )
 
 logger = logging.getLogger(__name__)
@@ -31,7 +31,7 @@ def _state(request: Request):
     return request.app.state.app_state
 
 
-def _generate_preview_sync(input_path: str, cfg: OverlayConfig, ctx,
+def _generate_preview_sync(source_folder: Path, filename: str, cfg: OverlayConfig, ctx,
                            chainage: Optional[str] = None,
                            polygon_value: Optional[str] = None) -> bytes:
     """
@@ -43,7 +43,7 @@ def _generate_preview_sync(input_path: str, cfg: OverlayConfig, ctx,
     from image_metadata_overlay.core.exif import write_gps_to_exif
 
     # Check if we need to apply a staged override
-    filename = Path(input_path).name
+    input_path = str(source_folder / filename)
     needs_temp_copy = filename in ctx.location_overrides
 
     if needs_temp_copy:
@@ -57,7 +57,7 @@ def _generate_preview_sync(input_path: str, cfg: OverlayConfig, ctx,
         working_path = input_path
         temp_path = None
 
-    address = precompute.lookup_address(Path(input_path), ctx)
+    address = precompute.lookup_address(source_folder / filename, ctx, source_folder)
 
     out_path = Path(tempfile.gettempdir()) / f"preview_{uuid.uuid4().hex}.jpg"
     try:
@@ -87,9 +87,19 @@ def _generate_preview_sync(input_path: str, cfg: OverlayConfig, ctx,
             temp_path.unlink(missing_ok=True)
 
 
+@router.post("/api/list-subfolders")
+def list_subfolders(req: SubfoldersRequest):
+    """Folders with images at or below a folder, so the user can choose between them."""
+    folder = Path(req.path)
+    if not folder.is_dir():
+        raise HTTPException(status_code=400, detail=f"Directory not found: {req.path}")
+    return {"folders": precompute.list_subfolders(
+        folder, precompute.output_folder(folder, req.output_dir))}
+
+
 @router.post("/api/load-folder")
-async def load_folder(req: FolderRequest, request: Request):
-    """Scan a folder for JPG images.
+def load_folder(req: FolderRequest, request: Request):
+    """Scan a folder, and any chosen folders below it, for JPG images.
 
     Addresses are not looked up here: saved ones show up via
     /api/image-locations, and the user starts online lookup with /api/geocode.
@@ -100,14 +110,15 @@ async def load_folder(req: FolderRequest, request: Request):
         raise HTTPException(status_code=400, detail=f"Directory not found: {req.path}")
 
     precompute.cancel_geocode(state)  # a lookup for the previous folder is no longer wanted
-    jpg_files = precompute.get_jpg_files(str(folder))
+    precompute.set_scan_folders(state, folder, req.subfolders)
+    jpg_files = precompute.list_images(folder, state)
     if not jpg_files:
         return {"source_folder": str(folder), "images": [],
                 "summary": precompute.build_image_summary([])}
 
     return {
         "source_folder": str(folder),
-        "images": [f.name for f in sorted(jpg_files)],
+        "images": [precompute.image_id(f, folder) for f in jpg_files],
         "summary": precompute.build_image_summary(jpg_files),
     }
 
@@ -148,8 +159,8 @@ async def upload_images(request: Request, files: list[UploadFile] = File(...)):
 
 
 @router.get("/api/image-locations")
-async def get_image_locations(source_folder: str, request: Request,
-                              radius_m: Optional[float] = None):
+def get_image_locations(source_folder: str, request: Request,
+                        radius_m: Optional[float] = None):
     """Return locations for all images in the source folder.
 
     Addresses are the ones already known (session or address cache file,
@@ -164,11 +175,11 @@ async def get_image_locations(source_folder: str, request: Request,
     if not folder.exists() or not folder.is_dir():
         raise HTTPException(status_code=400, detail=f"Directory not found: {source_folder}")
 
-    jpg_files = precompute.get_jpg_files(str(folder))
+    jpg_files = precompute.list_images(folder, state)
     locations = []
 
     for jpg_file in jpg_files:
-        filename = jpg_file.name
+        filename = precompute.image_id(jpg_file, folder)
         lat = None
         lon = None
         has_gps = False
@@ -346,7 +357,7 @@ async def generate_preview(req: PreviewRequest, request: Request):
 
     try:
         img_bytes = await asyncio.to_thread(
-            _generate_preview_sync, str(input_path), cfg, state, chainage_str, polygon_value_str
+            _generate_preview_sync, Path(req.source_folder), req.filename, cfg, state, chainage_str, polygon_value_str
         )
     except Exception as e:
         logger.error(f"Preview failed: {e}")

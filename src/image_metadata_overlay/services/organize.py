@@ -119,7 +119,9 @@ def execute_plan(plan: Plan, source_folder: Path, dest_root: Path,
     """Move or copy each image into ``dest_root/<folder>``.
 
     A file that already exists at the target is never overwritten: the new one
-    gets a ``_1``, ``_2``… suffix. Returns one result dict per image.
+    gets a ``_1``, ``_2``… suffix. An image that is already in its target folder
+    stays as it is. Names in *plan* may include subfolders of *source_folder*;
+    only the file name is kept. Returns one result dict per image.
     """
     if operation not in ("move", "copy"):
         raise ValueError(f"Unknown operation: {operation!r}")
@@ -129,11 +131,10 @@ def execute_plan(plan: Plan, source_folder: Path, dest_root: Path,
         try:
             target_dir = dest_root / folder
             target_dir.mkdir(parents=True, exist_ok=True)
-            target = _unique_path(target_dir / name)
-            if operation == "move":
-                shutil.move(str(src), str(target))
-            else:
-                shutil.copy2(str(src), str(target))
+            target = target_dir / src.name
+            if not (target.exists() and target.samefile(src)):
+                target = _unique_path(target)
+                _transfer(src, target, operation)
             results.append({"file": name, "folder": folder, "output_file": target.name,
                             "success": True, "message": ""})
         except Exception as e:
@@ -141,6 +142,13 @@ def execute_plan(plan: Plan, source_folder: Path, dest_root: Path,
             results.append({"file": name, "folder": folder, "output_file": None,
                             "success": False, "message": str(e)})
     return results
+
+
+def _transfer(src: Path, target: Path, operation: str) -> None:
+    if operation == "move":
+        shutil.move(str(src), str(target))
+    else:
+        shutil.copy2(str(src), str(target))
 
 
 def _unique_path(path: Path) -> Path:
