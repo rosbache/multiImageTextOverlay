@@ -1,6 +1,6 @@
 """Pydantic request models for the web API."""
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -119,3 +119,14 @@ class LoadGpkgPathRequest(BaseModel):
 class SelectPolygonLayerRequest(BaseModel):
     layer: str
     field: Optional[str] = None
+
+
+class OrganizeRequest(BaseModel):
+    source_folder: str
+    mode: Literal["polygon", "chainage"]
+    interval_m: float = Field(100.0, gt=0, le=1_000_000)
+    prefix: str = "kp"
+    start_m: float = 0.0
+    operation: Literal["move", "copy"] = "move"
+    dest_folder: str = ""          # empty = subfolders inside source_folder
+    filenames: list[str] = []      # empty = all images in the folder

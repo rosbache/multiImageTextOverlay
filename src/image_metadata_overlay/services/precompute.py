@@ -62,6 +62,11 @@ def _coords_for(f: Path, ctx: LookupContext) -> tuple:
         return None, None
 
 
+def build_location_map(jpg_files: list[Path], ctx: LookupContext) -> dict:
+    """(lat, lon) per image name, staged location overrides first; (None, None) if unknown."""
+    return {f.name: _coords_for(f, ctx) for f in jpg_files}
+
+
 def cached_address(ctx: LookupContext, lat: Optional[float],
                    lon: Optional[float]) -> Optional[str]:
     """Address already known for (lat, lon), without any online lookup.

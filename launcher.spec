@@ -107,6 +107,8 @@ hidden_imports = [
     "image_metadata_overlay.geo.landxml",
     "image_metadata_overlay.appinfo",
     "image_metadata_overlay.web.routes.user_guide",
+    "image_metadata_overlay.web.routes.organize",
+    "image_metadata_overlay.services.organize",
 ]
 # markdown loads its extensions (tables, toc, ...) by name at runtime
 hidden_imports += collect_submodules("markdown")
